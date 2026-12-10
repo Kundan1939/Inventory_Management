@@ -13,6 +13,9 @@ requirements-dev.txt
 htmlcov
 .env
 .env.local
+data/.secret_key
+backups/
+scripts/
 data/*.db
 data/*.db-journal
 data/*.db-wal

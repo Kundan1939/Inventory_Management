@@ -17,6 +17,35 @@ import re
 import glob
 import subprocess
 import platform
+from concurrent.futures import ThreadPoolExecutor
+
+_DMIDECODE_CACHE = None
+
+def get_linux_dmidecode_dump():
+    """Fetches DMI System (1), Baseboard (2), and Memory (17) in a single subprocess call."""
+    global _DMIDECODE_CACHE
+    if _DMIDECODE_CACHE is not None:
+        return _DMIDECODE_CACHE
+    for cmd in (['dmidecode', '-t', '1,2,17'], ['sudo', '-n', 'dmidecode', '-t', '1,2,17']):
+        try:
+            out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=2).decode('utf-8', errors='ignore')
+            if out.strip():
+                _DMIDECODE_CACHE = out
+                return out
+        except Exception:
+            pass
+    _DMIDECODE_CACHE = ''
+    return ''
+
+def _dmidecode_section(handle_type_name):
+    dump = get_linux_dmidecode_dump()
+    if not dump:
+        return ''
+    blocks = []
+    for chunk in dump.split('\nHandle '):
+        if handle_type_name in chunk:
+            blocks.append(chunk)
+    return '\nHandle '.join(blocks)
 
 def read_file(path):
     try:
@@ -162,19 +191,16 @@ def get_linux_motherboard():
     serial = read_file('/sys/class/dmi/id/board_serial')
     bios_ver = read_file('/sys/class/dmi/id/bios_version')
 
-    if not vendor or not name or not serial:
-        for cmd in [['dmidecode', '-t', '2'], ['sudo', '-n', 'dmidecode', '-t', '2']]:
-            try:
-                out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=2).decode()
-                m_v = re.search(r'Manufacturer:\s+(.+)', out)
-                m_p = re.search(r'Product Name:\s+(.+)', out)
-                m_s = re.search(r'Serial Number:\s+(.+)', out)
-                if m_v and not vendor: vendor = m_v.group(1).strip()
-                if m_p and not name: name = m_p.group(1).strip()
-                if m_s and not serial: serial = m_s.group(1).strip()
-                if vendor and name: break
-            except Exception:
-                pass
+    if not vendor or not name or not serial or serial.lower() in ['to be filled by o.e.m.', 'default string', 'none']:
+        sec = _dmidecode_section('Base Board Information')
+        if sec:
+            m_v = re.search(r'Manufacturer:\s+(.+)', sec)
+            m_p = re.search(r'Product Name:\s+(.+)', sec)
+            m_s = re.search(r'Serial Number:\s+(.+)', sec)
+            if m_v and not vendor: vendor = m_v.group(1).strip()
+            if m_p and not name: name = m_p.group(1).strip()
+            if m_s and (not serial or serial.lower() in ['to be filled by o.e.m.', 'default string', 'none']):
+                serial = m_s.group(1).strip()
 
     if not serial or serial.lower() in ['to be filled by o.e.m.', 'default string', 'none']:
         serial = read_file('/sys/class/dmi/id/product_serial') or 'N/A'
@@ -253,37 +279,35 @@ def get_linux_ram():
     types = set()
     speeds = []
 
-    for cmd in [['dmidecode', '-t', '17'], ['sudo', '-n', 'dmidecode', '-t', '17']]:
-        try:
-            out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=2).decode()
-            if 'Memory Device' in out:
-                for block in out.split('Memory Device'):
-                    sz_m = re.search(r'Size:\s+(\d+\s*(?:GB|MB))', block)
-                    if not sz_m or 'no module' in block.lower():
-                        continue
-                    sizes.append(sz_m.group(1).strip())
-                    
-                    mfg_m = re.search(r'Manufacturer:\s+([^\n\r]+)', block)
-                    if mfg_m:
-                        v = mfg_m.group(1).strip()
-                        if v and 'unknown' not in v.lower() and 'not' not in v.lower():
-                            vendors.append(v)
-                            
-                    sn_m = re.search(r'Serial Number:\s+([^\n\r]+)', block)
-                    if sn_m:
-                        s = sn_m.group(1).strip()
-                        if s and 'unknown' not in s.lower() and 'not' not in s.lower():
-                            serials.append(s)
-                types = set(re.findall(r'Type:\s+(DDR\d|LPDDR\d)', out))
-                speeds = re.findall(r'Speed:\s+(\d+)\s+MT/s', out)
-                break
-        except Exception:
-            pass
+    dmi_dump = get_linux_dmidecode_dump()
+    if 'Memory Device' in dmi_dump:
+        for block in dmi_dump.split('Memory Device'):
+            sz_m = re.search(r'Size:\s+(\d+\s*(?:GB|MB))', block)
+            if not sz_m or 'no module' in block.lower():
+                continue
+            sizes.append(sz_m.group(1).strip())
 
-    # Fallback to udevadm info --export-db if dmidecode is unavailable (non-root access)
+            mfg_m = re.search(r'Manufacturer:\s+([^\n\r]+)', block)
+            if mfg_m:
+                v = mfg_m.group(1).strip()
+                if v and 'unknown' not in v.lower() and 'not' not in v.lower():
+                    vendors.append(v)
+
+            sn_m = re.search(r'Serial Number:\s+([^\n\r]+)', block)
+            if sn_m:
+                s = sn_m.group(1).strip()
+                if s and 'unknown' not in s.lower() and 'not' not in s.lower():
+                    serials.append(s)
+        types = set(re.findall(r'Type:\s+(DDR\d|LPDDR\d)', dmi_dump))
+        speeds = re.findall(r'Speed:\s+(\d+)\s+MT/s', dmi_dump)
+
+    # Fast targeted udev lookup only when dmidecode is unavailable (non-root)
     if not serials:
         try:
-            u_out = subprocess.check_output(['udevadm', 'info', '--export-db'], stderr=subprocess.DEVNULL, timeout=4).decode()
+            u_out = subprocess.check_output(
+                ['udevadm', 'info', '--query=property', '--path=/sys/devices/virtual/dmi/id'],
+                stderr=subprocess.DEVNULL, timeout=2
+            ).decode('utf-8', errors='ignore')
             for line in u_out.splitlines():
                 m_sn = re.search(r'MEMORY_DEVICE_\d+_SERIAL_NUMBER=([^\s]+)', line)
                 if m_sn:
@@ -367,8 +391,8 @@ def collect_linux_specs():
     if not serial:
         try:
             out = subprocess.check_output(
-                ['busctl', '--timeout=5', 'call', 'org.freedesktop.hostname1', '/org/freedesktop/hostname1', 'org.freedesktop.hostname1', 'GetHardwareSerial'],
-                stderr=subprocess.DEVNULL, timeout=6
+                ['busctl', '--timeout=2', 'call', 'org.freedesktop.hostname1', '/org/freedesktop/hostname1', 'org.freedesktop.hostname1', 'GetHardwareSerial'],
+                stderr=subprocess.DEVNULL, timeout=2
             ).decode()
             m = re.search(r's\s+"([^"]+)"', out)
             if m:
@@ -376,23 +400,12 @@ def collect_linux_specs():
         except Exception:
             pass
 
-    # 5. dmidecode tools (both unprivileged & sudo)
+    # 5. Cached dmidecode dump fallback
     if not serial:
-        for flag in ['system-serial-number', 'chassis-serial-number', 'baseboard-serial-number']:
-            try:
-                out = subprocess.check_output(['dmidecode', '-s', flag], stderr=subprocess.DEVNULL, timeout=2).decode().strip()
-                if _clean(out):
-                    serial = _clean(out)
-                    break
-            except Exception:
-                pass
-            try:
-                out = subprocess.check_output(['sudo', '-n', 'dmidecode', '-s', flag], stderr=subprocess.DEVNULL, timeout=2).decode().strip()
-                if _clean(out):
-                    serial = _clean(out)
-                    break
-            except Exception:
-                pass
+        sys_sec = _dmidecode_section('System Information')
+        m_sys = re.search(r'Serial Number:\s+([^\n\r]+)', sys_sec) if sys_sec else None
+        if m_sys and _clean(m_sys.group(1)):
+            serial = _clean(m_sys.group(1))
 
     # 6. Fallback to machine-id token only if no hardware serial exists
     if not serial:
@@ -444,11 +457,18 @@ def collect_linux_specs():
     mfg = read_file('/sys/class/dmi/id/sys_vendor') or 'Dell Inc.'
     model = read_file('/sys/class/dmi/id/product_name') or hostname
     sku = read_file('/sys/class/dmi/id/product_sku') or ''
-    
-    mb_info = get_linux_motherboard()
-    cpu_info = get_linux_cpu()
-    ram_info = get_linux_ram()
-    disk_info = get_linux_storage()
+
+    # Prime single dmidecode dump once before parallel collectors
+    get_linux_dmidecode_dump()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_mb = pool.submit(get_linux_motherboard)
+        f_cpu = pool.submit(get_linux_cpu)
+        f_ram = pool.submit(get_linux_ram)
+        f_disk = pool.submit(get_linux_storage)
+        mb_info = f_mb.result()
+        cpu_info = f_cpu.result()
+        ram_info = f_ram.result()
+        disk_info = f_disk.result()
 
     notes = f"Auto-enrolled on {hostname} | MB: {mb_info['mfg']} {mb_info['product']} (S/N: {mb_info['serial']}) | Disk: {disk_info['display']} | RAM: {ram_info['display']} | User: {user}"
 
@@ -488,53 +508,88 @@ def collect_linux_specs():
     }
 
 def collect_windows_specs():
-    """Hardware extraction for Windows laptops and desktops using PowerShell / WMI."""
+    """Fast single-invocation WMI/CIM hardware extraction for Windows."""
     hostname = socket.gethostname()
     user = os.environ.get('USERNAME') or socket.gethostname()
-    
-    def run_ps(cmd):
-        try:
-            return subprocess.check_output(['powershell', '-Command', cmd], stderr=subprocess.DEVNULL, timeout=5).decode().strip()
-        except Exception:
-            return ''
 
-    serial = run_ps("(Get-CimInstance Win32_BIOS).SerialNumber") or f"WIN-{hostname}"
-    mfg = run_ps("(Get-CimInstance Win32_ComputerSystem).Manufacturer") or "PC"
-    model = run_ps("(Get-CimInstance Win32_ComputerSystem).Model") or hostname
-    board_mfg = run_ps("(Get-CimInstance Win32_BaseBoard).Manufacturer") or "OEM"
-    board_prod = run_ps("(Get-CimInstance Win32_BaseBoard).Product") or "Mainboard"
-    board_serial = run_ps("(Get-CimInstance Win32_BaseBoard).SerialNumber") or "N/A"
-    bios_ver = run_ps("(Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion")
+    ps_batch = r"""
+$bios = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue
+$cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+$board = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue
+$proc = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+$mem = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)
+$disk = Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue | Select-Object -First 1
+$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+$net = Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "IPEnabled = True" -ErrorAction SilentlyContinue | Select-Object -First 1
+@{
+  serial = if ($bios.SerialNumber) { "$($bios.SerialNumber)".Trim() } else { "" }
+  bios_ver = if ($bios.SMBIOSBIOSVersion) { "$($bios.SMBIOSBIOSVersion)".Trim() } else { "" }
+  mfg = if ($cs.Manufacturer) { "$($cs.Manufacturer)".Trim() } else { "PC" }
+  model = if ($cs.Model) { "$($cs.Model)".Trim() } else { "" }
+  total_ram = if ($cs.TotalPhysicalMemory) { [double]$cs.TotalPhysicalMemory } else { 0 }
+  board_mfg = if ($board.Manufacturer) { "$($board.Manufacturer)".Trim() } else { "OEM" }
+  board_prod = if ($board.Product) { "$($board.Product)".Trim() } else { "Mainboard" }
+  board_serial = if ($board.SerialNumber) { "$($board.SerialNumber)".Trim() } else { "N/A" }
+  cpu_name = if ($proc.Name) { ("$($proc.Name)" -replace '\s+', ' ').Trim() } else { "Processor" }
+  cores = if ($proc.NumberOfCores) { "$($proc.NumberOfCores)" } else { "" }
+  threads = if ($proc.NumberOfLogicalProcessors) { "$($proc.NumberOfLogicalProcessors)" } else { "" }
+  ram_vendors = @($mem | ForEach-Object { $_.Manufacturer } | Where-Object { $_ -and $_ -notmatch "Unknown|None|To be filled" } | Select-Object -Unique) -join ", "
+  ram_serials = @($mem | ForEach-Object { $_.SerialNumber } | Where-Object { $_ -and $_ -notmatch "Unknown|None|00000000|To be filled" } | Select-Object -Unique) -join ", "
+  disk_model = if ($disk.Model) { "$($disk.Model)".Trim() } else { "SSD" }
+  disk_serial = if ($disk.SerialNumber) { "$($disk.SerialNumber)".Trim() } else { "N/A" }
+  disk_mfg = if ($disk.Manufacturer) { "$($disk.Manufacturer)".Trim() } else { "" }
+  disk_size = if ($disk.Size) { [math]::Round([double]$disk.Size / 1GB) } else { 512 }
+  os_caption = if ($os.Caption) { "$($os.Caption)".Trim() } else { "Windows" }
+  ip = if ($net -and $net.IPAddress) { "$($net.IPAddress[0])" } else { "127.0.0.1" }
+  mac = if ($net -and $net.MACAddress) { "$($net.MACAddress)" } else { "" }
+} | ConvertTo-Json -Compress
+"""
+    w = {}
+    try:
+        raw = subprocess.check_output(
+            ['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps_batch],
+            stderr=subprocess.DEVNULL, timeout=10
+        ).decode('utf-8', errors='ignore').strip()
+        if raw:
+            w = json.loads(raw)
+    except Exception:
+        w = {}
+
+    serial = w.get('serial') or f"WIN-{hostname}"
+    mfg = w.get('mfg') or "PC"
+    model = w.get('model') or hostname
+    board_mfg = w.get('board_mfg') or "OEM"
+    board_prod = w.get('board_prod') or "Mainboard"
+    board_serial = w.get('board_serial') or "N/A"
+    bios_ver = w.get('bios_ver') or ""
 
     motherboard = f"{board_mfg} {board_prod}".strip()
     if bios_ver: motherboard += f" (BIOS {bios_ver})"
     if board_serial and board_serial != 'N/A': motherboard += f" (S/N: {board_serial})"
 
-    cpu_model = run_ps("(Get-CimInstance Win32_Processor).Name") or "Processor"
-    cores = run_ps("(Get-CimInstance Win32_Processor).NumberOfCores")
-    threads = run_ps("(Get-CimInstance Win32_Processor).NumberOfLogicalProcessors")
+    cpu_model = w.get('cpu_name') or "Processor"
+    cores = w.get('cores') or ""
+    threads = w.get('threads') or ""
     cpu_disp = cpu_model
     if cores and threads:
         cpu_disp += f" ({cores} Cores, {threads} Threads)"
 
-    # RAM Details
-    ram_raw = run_ps("[math]::Round(((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB))")
-    ram_gb = normalize_ram(int(ram_raw)) if ram_raw and ram_raw.isdigit() else 16
+    total_ram_bytes = float(w.get('total_ram') or 0)
+    ram_gb = normalize_ram(round(total_ram_bytes / (1024 ** 3))) if total_ram_bytes > 0 else 16
     ram_size = f"{ram_gb} GB"
-    ram_vendor = run_ps("((Get-CimInstance Win32_PhysicalMemory).Manufacturer | Select-Object -Unique) -join ', '") or "Crucial / Micron"
-    ram_serial = run_ps("((Get-CimInstance Win32_PhysicalMemory).SerialNumber | Select-Object -Unique) -join ', '") or "N/A"
+    ram_vendor = w.get('ram_vendors') or "Crucial / Micron"
+    ram_serial = w.get('ram_serials') or "N/A"
     ram_disp = f"{ram_size} RAM"
 
-    # Storage Details
-    storage_model = run_ps("((Get-CimInstance Win32_DiskDrive).Model | Select-Object -First 1)") or "SSD"
-    storage_serial = run_ps("((Get-CimInstance Win32_DiskDrive).SerialNumber | Select-Object -First 1)") or "N/A"
-    storage_size_raw = run_ps("[math]::Round((Get-CimInstance Win32_DiskDrive | Select-Object -First 1).Size / 1GB)")
-    storage_size = f"{storage_size_raw} GB" if storage_size_raw and storage_size_raw.isdigit() else "512 GB"
-    storage_vendor = run_ps("((Get-CimInstance Win32_DiskDrive).Manufacturer | Select-Object -First 1)") or (storage_model.split()[0] if storage_model.split() else "SSD")
+    storage_model = w.get('disk_model') or "SSD"
+    storage_serial = w.get('disk_serial') or "N/A"
+    storage_size = f"{w.get('disk_size') or 512} GB"
+    storage_vendor = w.get('disk_mfg') or (storage_model.split()[0] if storage_model.split() else "SSD")
     storage_disp = f"{storage_size} ({storage_model})"
 
-    os_name = run_ps("(Get-CimInstance Win32_OperatingSystem).Caption") or "Windows"
-    ip_addr = run_ps("(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -notlike '*Loopback*' -and $_.IPAddress -notlike '169.254*' } | Select-Object -First 1).IPAddress") or "127.0.0.1"
+    os_name = w.get('os_caption') or "Windows"
+    ip_addr = w.get('ip') or "127.0.0.1"
+    mac_addr = w.get('mac') or ""
 
     return {
         'asset_type': 'Laptop',
@@ -564,7 +619,7 @@ def collect_windows_specs():
         'os_name': os_name,
         'assigned_to': user,
         'ip_address': ip_addr,
-        'mac_address': '',
+        'mac_address': mac_addr,
         'status': 'Assigned',
         'department': 'IT',
         'location': 'Office',
@@ -590,6 +645,16 @@ def run_cmd(cmd_list, timeout=5):
     except Exception:
         return ''
 
+_MACOS_SP_CACHE = None
+
+def get_macos_system_profiler_all():
+    """Fetches Hardware, Memory, and NVMe profiler sections in a single macOS invocation."""
+    global _MACOS_SP_CACHE
+    if _MACOS_SP_CACHE is not None:
+        return _MACOS_SP_CACHE
+    _MACOS_SP_CACHE = run_cmd(['system_profiler', 'SPHardwareDataType', 'SPMemoryDataType', 'SPNVMeDataType'], timeout=5)
+    return _MACOS_SP_CACHE
+
 def get_macos_serial():
     # 1. ioreg IOPlatformSerialNumber (most accurate and fast on Apple Silicon & Intel)
     out = run_cmd(['ioreg', '-c', 'IOPlatformExpertDevice', '-d', '2'])
@@ -598,8 +663,8 @@ def get_macos_serial():
         if m and m.group(1).strip():
             return m.group(1).strip().upper()
 
-    # 2. system_profiler SPHardwareDataType
-    out = run_cmd(['system_profiler', 'SPHardwareDataType'])
+    # 2. Cached system_profiler SPHardwareDataType
+    out = get_macos_system_profiler_all()
     if out:
         m = re.search(r'Serial Number.*:\s+([A-Za-z0-9]+)', out)
         if m and m.group(1).strip():
@@ -615,7 +680,7 @@ def get_macos_serial():
 
 def get_macos_model_and_type():
     hw_model = run_cmd(['sysctl', '-n', 'hw.model'])
-    sp = run_cmd(['system_profiler', 'SPHardwareDataType'])
+    sp = get_macos_system_profiler_all()
     m_name = ""
     chip = ""
     if sp:
@@ -653,7 +718,7 @@ def get_macos_model_and_type():
 
 def get_macos_cpu():
     brand = run_cmd(['sysctl', '-n', 'machdep.cpu.brand_string'])
-    sp = run_cmd(['system_profiler', 'SPHardwareDataType'])
+    sp = get_macos_system_profiler_all()
     if not brand and sp:
         m = re.search(r'Chip:\s+([^\n\r]+)', sp)
         if m:
@@ -698,14 +763,15 @@ def get_macos_ram():
     serial = "On-Die Unified Memory" if is_apple_silicon else "N/A"
     mem_type = "Unified Memory" if is_apple_silicon else "RAM"
 
-    sp_mem = run_cmd(['system_profiler', 'SPMemoryDataType'])
-    if sp_mem:
-        m_mfg = re.findall(r'Manufacturer:\s+([^\n\r]+)', sp_mem)
+    sp_mem = get_macos_system_profiler_all()
+    if sp_mem and 'Memory:' in sp_mem:
+        mem_section = sp_mem.split('Memory:', 1)[1].split('NVMExpress:', 1)[0]
+        m_mfg = re.findall(r'Manufacturer:\s+([^\n\r]+)', mem_section)
         if m_mfg:
             clean_mfg = [m.strip() for m in m_mfg if 'unknown' not in m.lower() and '0x' not in m.lower()]
             if clean_mfg:
                 vendor = ', '.join(dict.fromkeys(clean_mfg))
-        m_sn = re.findall(r'Serial Number:\s+([^\n\r]+)', sp_mem)
+        m_sn = re.findall(r'Serial Number:\s+([^\n\r]+)', mem_section)
         if m_sn:
             clean_sn = [s.strip() for s in m_sn if s.strip() and s.strip() != '0x00000000' and 'unknown' not in s.lower()]
             if clean_sn:
@@ -735,7 +801,8 @@ def get_macos_storage():
         if m_name:
             device_name = m_name.group(1).strip()
 
-    sp_nvme = run_cmd(['system_profiler', 'SPNVMeDataType'])
+    sp_all = get_macos_system_profiler_all()
+    sp_nvme = sp_all.split('NVMExpress:', 1)[1] if (sp_all and 'NVMExpress:' in sp_all) else ''
     if sp_nvme:
         m_mod = re.search(r'Device Model:\s+([^\n\r]+)', sp_nvme)
         if m_mod:
@@ -824,13 +891,23 @@ def collect_macos_specs():
     """Hardware and OS extraction for macOS (Apple Silicon M1/M2/M3/M4 & Intel Macs)."""
     hostname = socket.gethostname()
     user = get_macos_user()
-    serial = get_macos_serial() or f"MAC-{hostname}"
-    model_info = get_macos_model_and_type()
-    cpu_info = get_macos_cpu()
-    ram_info = get_macos_ram()
-    storage_info = get_macos_storage()
-    os_name = get_macos_os()
-    ip_addr, mac_addr = get_macos_network()
+    # Warm single system_profiler cache once, then collect subsystems in parallel
+    get_macos_system_profiler_all()
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        f_ser = pool.submit(get_macos_serial)
+        f_mod = pool.submit(get_macos_model_and_type)
+        f_cpu = pool.submit(get_macos_cpu)
+        f_ram = pool.submit(get_macos_ram)
+        f_sto = pool.submit(get_macos_storage)
+        f_os = pool.submit(get_macos_os)
+        f_net = pool.submit(get_macos_network)
+        serial = f_ser.result() or f"MAC-{hostname}"
+        model_info = f_mod.result()
+        cpu_info = f_cpu.result()
+        ram_info = f_ram.result()
+        storage_info = f_sto.result()
+        os_name = f_os.result()
+        ip_addr, mac_addr = f_net.result()
 
     mb_mfg = "Apple Inc."
     mb_product = f"{model_info['model']} Logic Board"
@@ -878,14 +955,57 @@ def collect_macos_specs():
         'notes': notes
     }
 
-def collect_specs():
+def collect_installed_software(limit=50):
+    """Collects top installed software packages safely across Linux, macOS, and Windows."""
     system = platform.system().lower()
-    if system == 'windows':
-        return collect_windows_specs()
-    elif system == 'darwin':
-        return collect_macos_specs()
-    else:
-        return collect_linux_specs()
+    apps = []
+    try:
+        if system == 'linux':
+            out = subprocess.check_output(
+                ['dpkg-query', '-W', '-f=${Package}\t${Version}\n'],
+                stderr=subprocess.DEVNULL, timeout=5
+            ).decode('utf-8', errors='ignore')
+            interesting = ('google-chrome', 'firefox', 'code', 'docker', 'python3', 'nodejs', 'mysql', 'nginx', 'git', 'openssl', 'openjdk', 'slack', 'zoom', 'libreoffice', 'curl')
+            for line in out.splitlines():
+                parts = line.split('\t', 1)
+                if len(parts) == 2 and any(k in parts[0].lower() for k in interesting):
+                    apps.append({'name': parts[0].strip()[:120], 'version': parts[1].strip()[:60]})
+                    if len(apps) >= limit:
+                        break
+        elif system == 'darwin':
+            if os.path.isdir('/Applications'):
+                for item in sorted(os.listdir('/Applications'))[:limit]:
+                    if item.endswith('.app'):
+                        apps.append({'name': item[:-4][:120], 'version': ''})
+        elif system == 'windows':
+            ps = "Get-ItemProperty HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | Select-Object -First 40 DisplayName, DisplayVersion | ConvertTo-Json"
+            raw = subprocess.check_output(['powershell', '-NoProfile', '-Command', ps], stderr=subprocess.DEVNULL, timeout=6).decode('utf-8', errors='ignore')
+            if raw.strip():
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    parsed = [parsed]
+                for item in parsed[:limit]:
+                    nm = str(item.get('DisplayName') or '').strip()
+                    if nm:
+                        apps.append({'name': nm[:120], 'version': str(item.get('DisplayVersion') or '')[:60]})
+    except Exception:
+        pass
+    return apps
+
+
+def collect_specs(include_software=True):
+    system = platform.system().lower()
+    hw_fn = collect_windows_specs if system == 'windows' else (collect_macos_specs if system == 'darwin' else collect_linux_specs)
+    if not include_software:
+        specs = hw_fn()
+        specs['installed_software'] = []
+        return specs
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_hw = pool.submit(hw_fn)
+        f_sw = pool.submit(collect_installed_software)
+        specs = f_hw.result()
+        specs['installed_software'] = f_sw.result()
+    return specs
 
 def main():
     parser = argparse.ArgumentParser(description="IT Asset Manager Automated Hardware Discovery Agent")
@@ -897,11 +1017,31 @@ def main():
     parser.add_argument('--location', help="Location or office name")
     parser.add_argument('--status', choices=['Available', 'Assigned', 'In Repair', 'Retired'])
     parser.add_argument('--dry-run', action='store_true', help="Print detected specs without sending")
+    parser.add_argument('--fast', '--no-software', dest='fast_mode', action='store_true', help="Skip installed software scan for sub-second enrollment")
+    parser.add_argument('--install-cron', '--install-service', dest='install_cron', action='store_true', help="Install daily automated sync service/cron job on Linux/macOS")
+    parser.add_argument('--quiet', action='store_true', help="Suppress verbose telemetry output")
 
     args = parser.parse_args()
 
-    print("🔍 Discovering full system hardware specifications...")
-    data = collect_specs()
+    if args.install_cron:
+        install_target = '/usr/local/bin/it-asset-agent.py'
+        try:
+            import shutil
+            shutil.copyfile(os.path.abspath(__file__), install_target)
+            os.chmod(install_target, 0o755)
+            cron_line = f"15 10 * * * root /usr/bin/env python3 {install_target} --server {args.server} --key {args.key} --quiet >/var/log/it-asset-agent.log 2>&1\n"
+            with open('/etc/cron.d/it-asset-agent', 'w', encoding='utf-8') as cf:
+                cf.write(cron_line)
+            os.chmod('/etc/cron.d/it-asset-agent', 0o644)
+            print(f"✅ Scheduled daily sync installed at /etc/cron.d/it-asset-agent ({install_target})")
+        except Exception as exc:
+            print(f"⚠️ Could not install system cron job (try running with sudo): {exc}", file=sys.stderr)
+            sys.exit(1)
+        return
+
+    if not args.quiet:
+        print("🔍 Discovering full system hardware specifications...")
+    data = collect_specs(include_software=not args.fast_mode)
 
     if args.barcode:
         data['barcode'] = args.barcode
@@ -916,23 +1056,24 @@ def main():
     if args.status:
         data['status'] = args.status
 
-    print("\n================ DETECTED DEVICE HARDWARE TELEMETRY ================")
-    print(f"  Hostname                 : {data.get('hostname') or data.get('device_name', '')}")
-    print(f"  CPU Model                : {data.get('cpu_model') or data.get('cpu', '')}")
-    print(f"  RAM Vendor               : {data.get('ram_vendor', '')}")
-    print(f"  RAM Size                 : {data.get('ram_size', '')}")
-    print(f"  RAM Serial No.           : {data.get('ram_serial', '')}")
-    print(f"  Storage Vendor           : {data.get('storage_vendor', '')}")
-    print(f"  Storage Model            : {data.get('storage_model', '')}")
-    print(f"  Storage Serial No.       : {data.get('storage_serial', '')}")
-    print(f"  Storage Size             : {data.get('storage_size', '')}")
-    print(f"  Motherboard Manufacturer : {data.get('motherboard_mfg', '')}")
-    print(f"  Motherboard Product      : {data.get('motherboard_product', '')}")
-    print(f"  Motherboard Serial No.   : {data.get('motherboard_serial', '')}")
-    print(f"  IP Address               : {data.get('ip_address', '')}")
-    print(f"  Logged-in User           : {data.get('assigned_to', '')}")
-    print(f"  Serial / Service Tag     : {data.get('serial_number', '')}")
-    print("===================================================================\n")
+    if not args.quiet:
+        print("\n================ DETECTED DEVICE HARDWARE TELEMETRY ================")
+        print(f"  Hostname                 : {data.get('hostname') or data.get('device_name', '')}")
+        print(f"  CPU Model                : {data.get('cpu_model') or data.get('cpu', '')}")
+        print(f"  RAM Vendor               : {data.get('ram_vendor', '')}")
+        print(f"  RAM Size                 : {data.get('ram_size', '')}")
+        print(f"  RAM Serial No.           : {data.get('ram_serial', '')}")
+        print(f"  Storage Vendor           : {data.get('storage_vendor', '')}")
+        print(f"  Storage Model            : {data.get('storage_model', '')}")
+        print(f"  Storage Serial No.       : {data.get('storage_serial', '')}")
+        print(f"  Storage Size             : {data.get('storage_size', '')}")
+        print(f"  Motherboard Manufacturer : {data.get('motherboard_mfg', '')}")
+        print(f"  Motherboard Product      : {data.get('motherboard_product', '')}")
+        print(f"  Motherboard Serial No.   : {data.get('motherboard_serial', '')}")
+        print(f"  IP Address               : {data.get('ip_address', '')}")
+        print(f"  Logged-in User           : {data.get('assigned_to', '')}")
+        print(f"  Serial / Service Tag     : {data.get('serial_number', '')}")
+        print("===================================================================\n")
 
     if args.dry_run:
         print("Dry run complete. No network request sent.")
@@ -950,11 +1091,23 @@ def main():
     req = urllib.request.Request(url, data=req_data, headers=headers)
 
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, timeout=10) as resp:
             res_json = json.loads(resp.read().decode())
             action = res_json.get('action', 'registered')
             asset_id = res_json.get('id', '')
-            print(f"✅ Success! Asset #{asset_id} ({data.get('manufacturer')} {data.get('model')}) has been {action} in the inventory database.")
+            if res_json.get('already_enrolled'):
+                print(f"\n⚠️  [ALERT] Asset #{asset_id} ({data.get('manufacturer')} {data.get('model')}) is ALREADY ENROLLED!")
+                if res_json.get('config_changed') and res_json.get('changes'):
+                    print("⚠️  [ALERT] Only hardware/system configuration changed (identity, status, and assignment untouched):")
+                    for chg in res_json.get('changes', []):
+                        lbl = chg.get('label') or chg.get('field')
+                        old_v = chg.get('old') or '(empty)'
+                        new_v = chg.get('new') or '(empty)'
+                        print(f"   • {lbl}: {old_v} -> {new_v}")
+                else:
+                    print("ℹ️  [ALERT] No configuration changes detected. Existing asset record was preserved without modification.")
+            else:
+                print(f"✅ Success! Asset #{asset_id} ({data.get('manufacturer')} {data.get('model')}) has been {action} in the inventory database.")
     except urllib.error.HTTPError as e:
         err_msg = e.read().decode()
         try:

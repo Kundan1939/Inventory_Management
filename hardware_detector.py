@@ -10,7 +10,9 @@ import platform
 import re
 import socket
 import subprocess
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 CHASSIS_MAP = {
     '1': 'Other', '2': 'Unknown', '3': 'Desktop', '4': 'Low Profile Desktop',
@@ -240,14 +242,21 @@ def extract_system_serial():
 
     return ''
 
+_PRIMARY_IP_CACHE = {'ip': '', 'ts': 0.0}
+
 def get_primary_ip() -> str:
-    """Dynamically detects active LAN/WiFi IP address of this machine whenever network changes."""
+    """Dynamically detects active LAN/WiFi IP address (cached for 60s to avoid per-request socket probing)."""
     env_ip = os.environ.get('HOST_LAN_IP') or os.environ.get('LAN_IP')
     if env_ip and env_ip.strip() and env_ip.strip().lower() != 'auto':
         clean_env = env_ip.strip()
         if not (clean_env.startswith('172.') or clean_env.startswith('127.')):
             return clean_env
 
+    now_m = time.monotonic() if 'time' in globals() else 0.0
+    if _PRIMARY_IP_CACHE['ip'] and now_m and (now_m - _PRIMARY_IP_CACHE['ts']) < 60.0:
+        return _PRIMARY_IP_CACHE['ip']
+
+    detected = ''
     # 1. Dynamic kernel routing check (queries active default gateway interface)
     for target in [('8.8.8.8', 80), ('1.1.1.1', 80), ('10.255.255.255', 80), ('192.168.255.255', 80)]:
         try:
@@ -256,32 +265,40 @@ def get_primary_ip() -> str:
             ip = s.getsockname()[0]
             s.close()
             if ip and not (ip.startswith('172.') or ip.startswith('127.')):
-                return ip
+                detected = ip
+                break
         except Exception:
             pass
 
     # 2. Try ioctl on active network interfaces (skipping virtual/bridge/docker adapters)
-    try:
-        import fcntl
-        import struct
-        for iface_path in sorted(glob.glob('/sys/class/net/*')):
-            iface = os.path.basename(iface_path)
-            if iface.startswith(('lo', 'docker', 'br-', 'veth', 'virbr')):
-                continue
-            try:
-                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                ip = socket.inet_ntoa(fcntl.ioctl(
-                    s.fileno(),
-                    0x8915,  # SIOCGIFADDR
-                    struct.pack('256s', iface[:15].encode('utf-8'))
-                )[20:24])
-                s.close()
-                if ip and not (ip.startswith('127.') or ip.startswith('172.')):
-                    return ip
-            except Exception:
-                pass
-    except Exception:
-        pass
+    if not detected:
+        try:
+            import fcntl
+            import struct
+            for iface_path in sorted(glob.glob('/sys/class/net/*')):
+                iface = os.path.basename(iface_path)
+                if iface.startswith(('lo', 'docker', 'br-', 'veth', 'virbr')):
+                    continue
+                try:
+                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    ip = socket.inet_ntoa(fcntl.ioctl(
+                        s.fileno(),
+                        0x8915,  # SIOCGIFADDR
+                        struct.pack('256s', iface[:15].encode('utf-8'))
+                    )[20:24])
+                    s.close()
+                    if ip and not (ip.startswith('127.') or ip.startswith('172.')):
+                        detected = ip
+                        break
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    if detected:
+        _PRIMARY_IP_CACHE['ip'] = detected
+        _PRIMARY_IP_CACHE['ts'] = now_m
+        return detected
 
     # 3. Hostname resolution
     try:
@@ -305,25 +322,23 @@ def detect_macos_hardware() -> dict:
         except Exception:
             return ''
 
-    # 1. Serial number
+    # 1. Serial number + combined Hardware/NVMe profiler (single call for speed)
     serial = ''
     out = run_cmd(['ioreg', '-c', 'IOPlatformExpertDevice', '-d', '2'])
     if out:
         m = re.search(r'"IOPlatformSerialNumber"\s*=\s*"([^"]+)"', out)
         if m and m.group(1).strip():
             serial = m.group(1).strip().upper()
-    if not serial:
-        out = run_cmd(['system_profiler', 'SPHardwareDataType'])
-        if out:
-            m = re.search(r'Serial Number.*:\s+([A-Za-z0-9]+)', out)
-            if m and m.group(1).strip():
-                serial = m.group(1).strip().upper()
+    sp = run_cmd(['system_profiler', 'SPHardwareDataType', 'SPNVMeDataType'], timeout=5)
+    if not serial and sp:
+        m = re.search(r'Serial Number.*:\s+([A-Za-z0-9]+)', sp)
+        if m and m.group(1).strip():
+            serial = m.group(1).strip().upper()
     if not serial:
         serial = f"MAC-{hostname}"
 
     # 2. Model & Asset Type
     hw_model = run_cmd(['sysctl', '-n', 'hw.model'])
-    sp = run_cmd(['system_profiler', 'SPHardwareDataType'])
     m_name = ""
     chip = ""
     if sp:
@@ -399,7 +414,7 @@ def detect_macos_hardware() -> dict:
         if m_name:
             device_name = m_name.group(1).strip()
 
-    sp_nvme = run_cmd(['system_profiler', 'SPNVMeDataType'])
+    sp_nvme = sp.split('NVMExpress:', 1)[1] if (sp and 'NVMExpress:' in sp) else ''
     if sp_nvme:
         m_mod = re.search(r'Device Model:\s+([^\n\r]+)', sp_nvme)
         if m_mod:
@@ -552,11 +567,19 @@ def get_host_specs():
     except Exception:
         pass
     
-    # Check dmidecode for RAM vendor and serial
+    # Check dmidecode + lsblk in parallel for faster local host discovery
     ram_vendor = "Crucial / Micron"
     ram_serial = "N/A"
+    lsblk_future = None
+    dmi_pool = ThreadPoolExecutor(max_workers=2)
     try:
-        out = subprocess.check_output(['sudo', '-n', 'dmidecode', '-t', '17'], stderr=subprocess.DEVNULL, timeout=5).decode()
+        lsblk_future = dmi_pool.submit(
+            lambda: subprocess.check_output(
+                ['lsblk', '-J', '-b', '-d', '-o', 'NAME,SIZE,MODEL,SERIAL,VENDOR,ROTA,TYPE,TRAN'],
+                stderr=subprocess.DEVNULL, timeout=4
+            ).decode()
+        )
+        out = subprocess.check_output(['sudo', '-n', 'dmidecode', '-t', '17'], stderr=subprocess.DEVNULL, timeout=2).decode()
         mfg = re.findall(r'Manufacturer:\s+([^\n\r]+)', out)
         sn = re.findall(r'Serial Number:\s+([^\n\r]+)', out)
         if mfg:
@@ -570,7 +593,10 @@ def get_host_specs():
 
     if ram_serial == "N/A":
         try:
-            u_out = subprocess.check_output(['udevadm', 'info', '--export-db'], stderr=subprocess.DEVNULL, timeout=5).decode()
+            u_out = subprocess.check_output(
+                ['udevadm', 'info', '--query=property', '--path=/sys/devices/virtual/dmi/id'],
+                stderr=subprocess.DEVNULL, timeout=2
+            ).decode('utf-8', errors='ignore')
             u_serials = []
             u_vendors = []
             for line in u_out.splitlines():
@@ -642,7 +668,7 @@ def get_host_specs():
     disks = []
     first_disk = None
     try:
-        out = subprocess.check_output(['lsblk', '-J', '-b', '-d', '-o', 'NAME,SIZE,MODEL,SERIAL,VENDOR,ROTA,TYPE,TRAN'], stderr=subprocess.DEVNULL, timeout=5).decode()
+        out = lsblk_future.result(timeout=4) if lsblk_future else subprocess.check_output(['lsblk', '-J', '-b', '-d', '-o', 'NAME,SIZE,MODEL,SERIAL,VENDOR,ROTA,TYPE,TRAN'], stderr=subprocess.DEVNULL, timeout=4).decode()
         data = json.loads(out)
         for dev in data.get('blockdevices', []):
             name = dev.get('name', '')
@@ -667,6 +693,8 @@ def get_host_specs():
                 first_disk = {'vendor': vendor, 'model': model or dstr, 'serial': disk_serial or 'N/A', 'size': display_cap}
     except Exception:
         pass
+    finally:
+        dmi_pool.shutdown(wait=False)
 
     if first_disk:
         specs['storage'] = ' + '.join(disks)
@@ -826,6 +854,18 @@ def enrich_barcode_details(raw_barcode, fmt='', manual_model=''):
     m_ser = re.search(r'\(21\)([A-Za-z0-9_-]{1,30})', raw)
     if m_ser:
         out['serial_number'] = m_ser.group(1)
+
+    # Support QR URLs / JSON / labeled S/N strings
+    if not out['serial_number']:
+        m_url_sn = re.search(r'(?:[?&#/](?:sn|serial|serialno|serial_number|servicetag|service_tag|st)[=/])([A-Za-z0-9_-]{5,35})', raw, re.IGNORECASE)
+        if m_url_sn:
+            out['serial_number'] = m_url_sn.group(1).upper()
+            out['barcode'] = out['serial_number']
+        else:
+            m_lbl_sn = re.search(r'\b(?:serial(?:\s*\.?\s*no\.?|\s*number)?|service\s*tag|s\s*/\s*n|sn)\s*[:#=\-]\s*([A-Za-z0-9_-]{5,35})\b', raw, re.IGNORECASE)
+            if m_lbl_sn:
+                out['serial_number'] = m_lbl_sn.group(1).upper()
+                out['barcode'] = out['serial_number']
 
     # If raw is a plain serial / tag
     if not out['serial_number'] and re.fullmatch(r'[A-Za-z0-9_-]{5,40}', raw):

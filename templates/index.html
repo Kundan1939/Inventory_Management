@@ -3,14 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>IT Asset Manager — Enterprise Hardware & Barcode Inventory</title>
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title id="appDocumentTitle">{{ branding.app_name }} — Hardware &amp; Barcode Inventory</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/app.css?v=1.6">
+  <link rel="stylesheet" href="/static/app.css?v=2.5">
   <script>
     window.SERVER_LAN_IP = "{{ lan_ip }}";
     window.SERVER_LAN_URL = "{{ lan_url }}";
+    window.CURRENT_USER = {{ current_user|tojson|safe }};
+    window.CSRF_TOKEN = "{{ csrf_token }}";
+    window.APP_BRANDING = {{ branding|tojson|safe }};
   </script>
 </head>
 <body>
@@ -23,17 +27,21 @@
     <!-- Fixed Left Navigation Sidebar -->
     <aside class="app-sidebar" id="appSidebar">
       <div class="sidebar-brand">
-        <div class="brand-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
-            <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
-            <line x1="6" y1="6" x2="6.01" y2="6"></line>
-            <line x1="6" y1="18" x2="6.01" y2="18"></line>
-          </svg>
+        <div class="brand-icon" id="sidebarBrandLogoBox" style="overflow: hidden; {% if branding.has_logo %}background: rgba(255,255,255,0.95); padding: 2px;{% endif %}">
+          {% if branding.has_logo %}
+            <img src="{{ branding.logo_url }}" alt="{{ branding.app_name }}" style="width: 100%; height: 100%; object-fit: contain; border-radius: 4px;">
+          {% else %}
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+              <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+              <line x1="6" y1="6" x2="6.01" y2="6"></line>
+              <line x1="6" y1="18" x2="6.01" y2="18"></line>
+            </svg>
+          {% endif %}
         </div>
         <div>
-          <div class="brand-title">IT Asset Manager</div>
-          <div class="brand-version">Enterprise v2.2</div>
+          <div class="brand-title" id="sidebarBrandTitle">{{ branding.app_name }}</div>
+          <div class="brand-version" id="sidebarBrandSubtitle">{{ branding.app_subtitle }}</div>
         </div>
       </div>
 
@@ -49,15 +57,32 @@
           <span>Dashboard</span>
         </a>
 
-        <a class="nav-link" data-view="inventory" onclick="switchView('inventory')">
+        <div class="nav-dropdown-group" id="navInventoryGroup">
+          <a class="nav-link" data-view="inventory" onclick="onSidebarInventoryClick()">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 6h16M4 12h16M4 18h16"></path>
+            </svg>
+            <span id="sidebarInventoryLabel">Asset Inventory</span>
+            <span class="nav-badge" id="sidebarAssetBadge">0</span>
+            <svg class="nav-chevron" id="sidebarInventoryChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </a>
+          <div class="nav-submenu" id="sidebarCategorySubmenu"></div>
+        </div>
+
+        <a class="nav-link" data-view="employees" data-min-role="admin" onclick="switchView('employees')">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M4 6h16M4 12h16M4 18h16"></path>
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
           </svg>
-          <span>Asset Inventory</span>
-          <span class="nav-badge" id="sidebarAssetBadge">0</span>
+          <span>Employees</span>
+          <span class="nav-badge" id="sidebarEmployeeBadge">0</span>
         </a>
 
-        <a class="nav-link" data-view="scan" onclick="switchView('scan')">
+        <a class="nav-link" data-view="scan" data-min-role="admin" onclick="switchView('scan')">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
             <path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
@@ -70,7 +95,7 @@
           <span>Scan Barcode</span>
         </a>
 
-        <a class="nav-link" data-view="register" onclick="switchView('register'); clearForm();">
+        <a class="nav-link" data-view="register" data-min-role="admin" onclick="switchView('register'); clearForm();">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"></circle>
             <line x1="12" y1="8" x2="12" y2="16"></line>
@@ -79,9 +104,31 @@
           <span>Register Asset</span>
         </a>
 
-        <div class="nav-section-title" style="margin-top: 14px;">Analytics & System</div>
+        <div class="nav-section-title" data-min-role="admin" style="margin-top: 14px;">Analytics & System</div>
 
-        <a class="nav-link" data-view="reports" onclick="switchView('reports')">
+        <a class="nav-link" data-view="repairs" data-min-role="admin" onclick="switchView('repairs')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
+          </svg>
+          <span>Repairs &amp; Service</span>
+        </a>
+
+        <a class="nav-link" data-view="licenses" onclick="switchView('licenses')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <path d="M7 8h10M7 12h6M7 16h4"></path>
+          </svg>
+          <span>Software Licenses</span>
+        </a>
+
+        <a class="nav-link" data-view="logs" data-min-role="admin" onclick="switchView('logs')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>Activity &amp; Audit</span>
+        </a>
+
+        <a class="nav-link" data-view="reports" data-min-role="admin" onclick="switchView('reports')">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
             <polyline points="14 2 14 8 20 8"></polyline>
@@ -91,24 +138,48 @@
           <span>Reports</span>
         </a>
 
-        <a class="nav-link" data-view="settings" onclick="switchView('settings')">
+        <a class="nav-link" data-view="settings" data-min-role="admin" onclick="switchView('settings')">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
           <span>Settings</span>
         </a>
+
+        <a class="nav-link" data-view="handovers" data-min-role="super_admin" onclick="switchView('handovers')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="9 11 12 14 22 4"></polyline>
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+          </svg>
+          <span>Handover Requests</span>
+          <span class="nav-badge" id="sidebarHandoverBadge" style="display: none; background: #D97706; color: #FFF;">0</span>
+        </a>
+
+        <a class="nav-link" data-view="users" data-min-role="super_admin" onclick="switchView('users')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+          <span>Users &amp; Roles</span>
+        </a>
       </nav>
 
       <div class="sidebar-footer">
         <div class="sidebar-status">
           <span class="status-dot"></span>
-          <span style="font-weight: 500; color: #E5E7EB;">Admin: {{ admin_user|default('admin') }}</span>
+          <span id="sidebarRoleUserLabel" style="font-weight: 500; color: #E5E7EB;">
+            {% if current_user.role == 'super_admin' %}Super Admin{% elif current_user.role == 'admin' %}Admin{% else %}User{% endif %}: {{ current_user.full_name or current_user.username }}
+          </span>
         </div>
-        <div style="font-size: 11px; color: #9CA3AF; margin-bottom: 8px;">Authenticated &bull; MySQL Active</div>
-        <button class="btn btn-secondary btn-sm btn-block" style="background: rgba(255,255,255,0.08); color: #E5E7EB; border-color: rgba(255,255,255,0.15);" onclick="openAgentModal()">
+        <div style="font-size: 11px; color: #9CA3AF; margin-bottom: 8px;" id="sidebarPermissionSummary">
+          {% if current_user.role == 'super_admin' %}Full System &amp; Delete Access{% elif current_user.role == 'admin' %}Edit &amp; Assign Access (No Delete){% else %}View Own Assigned Assets Only{% endif %}
+        </div>
+        <button class="btn btn-secondary btn-sm btn-block" data-min-role="admin" style="background: rgba(255,255,255,0.08); color: #E5E7EB; border-color: rgba(255,255,255,0.15); margin-bottom: 6px;" onclick="openAgentModal()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
           <span>Remote Agent</span>
+        </button>
+        <button class="btn btn-secondary btn-sm btn-block" style="background: rgba(255,255,255,0.06); color: #D1D5DB; border-color: rgba(255,255,255,0.12);" onclick="openAccountSecurityModal()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+          <span>Security &amp; 2FA</span>
         </button>
       </div>
     </aside>
@@ -127,28 +198,50 @@
             </svg>
           </button>
           <div class="breadcrumb-trail">
-            <span>IT Asset Management</span>
+            <span id="topbarBrandBreadcrumb">{{ branding.app_name }}</span>
             <span>/</span>
             <span class="breadcrumb-active" id="activeBreadcrumb">Dashboard</span>
           </div>
         </div>
 
         <div class="topbar-right">
-          <button class="btn btn-secondary btn-sm" onclick="switchView('scan')" title="Open scanner workspace">
+          <div class="notif-bell-wrap" id="topbarNotifWrap">
+            <button type="button" class="btn btn-secondary btn-sm" id="topbarNotifBellBtn" onclick="toggleTopbarNotifDropdown()" title="Lifecycle, warranty, repair & agent alerts" style="position: relative; padding: 6px 10px;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 15px; height: 15px;"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+              <span class="notif-badge-dot" id="topbarNotifBadge" style="display: none;">0</span>
+            </button>
+            <div class="notif-dropdown" id="topbarNotifDropdown">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border-color);">
+                <strong style="font-size: 13px; color: var(--text-main);">Lifecycle &amp; System Alerts</strong>
+                <button type="button" class="btn btn-secondary btn-sm" data-min-role="admin" onclick="dispatchAlertDigestNow()">Send Digest</button>
+              </div>
+              <div id="topbarNotifBody" style="font-size: 12px; color: var(--text-secondary);">Loading alerts...</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnThemeToggle" onclick="toggleDarkTheme()" title="Toggle Light / Dark theme" style="padding: 6px 9px;">
+            <span id="themeToggleIcon">🌙</span>
+          </button>
+          <button class="btn btn-secondary btn-sm" data-min-role="admin" onclick="switchView('scan')" title="Open scanner workspace">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path></svg>
             <span>Scan Barcode</span>
           </button>
-          <button class="btn btn-primary btn-sm" onclick="switchView('register'); clearForm();">
+          <button class="btn btn-primary btn-sm" data-min-role="admin" onclick="switchView('register'); clearForm();">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
             <span>Add Asset</span>
           </button>
           <div class="admin-user-pill">
             <span class="user-status-dot"></span>
-            <span class="user-name-text">{{ admin_user|default('admin') }}</span>
-            <a href="/logout" class="btn-logout" title="Sign out of Administrator session">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
-              <span>Logout</span>
-            </a>
+            <span class="role-badge {{ current_user.role|default('user') }}" id="topbarRoleBadge">
+              {% if current_user.role == 'super_admin' %}Super Admin{% elif current_user.role == 'admin' %}Admin{% else %}User{% endif %}
+            </span>
+            <span class="user-name-text">{{ current_user.full_name or current_user.username or admin_user|default('admin') }}</span>
+            <form method="POST" action="/logout" style="display:inline; margin:0;">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn-logout" style="cursor:pointer; font-family:inherit;" title="Sign out of session">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+                <span>Logout</span>
+              </button>
+            </form>
           </div>
         </div>
       </header>
@@ -162,13 +255,17 @@
         <section id="view-dashboard" class="app-view active">
           <div class="page-header">
             <div>
-              <h1 class="page-title">Dashboard</h1>
-              <p class="page-subtitle">Real-time overview of organization hardware inventory, deployment status, and recent activity.</p>
+              <h1 class="page-title" id="dashboardPageTitle">Dashboard</h1>
+              <p class="page-subtitle" id="dashboardPageSubtitle">Real-time overview of organization hardware inventory, deployment status, and recent activity.</p>
             </div>
             <div class="page-actions">
               <button class="btn btn-secondary btn-sm" onclick="loadStats(); loadRecentAssets();">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
                 <span>Refresh</span>
+              </button>
+              <button class="btn btn-secondary btn-sm" data-min-role="super_admin" onclick="openAssetImportModal()" title="Bulk import assets from Excel (.xlsx / .xls / .csv)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                <span>Upload Excel (.xlsx)</span>
               </button>
               <button class="btn btn-secondary btn-sm" onclick="downloadExcel()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
@@ -177,9 +274,13 @@
             </div>
           </div>
 
+          <!-- Configuration Change Alerts & User Pending Handover Prompt -->
+          <div id="pendingHandoverUserBanner" style="display:none; margin-bottom: 16px;"></div>
+          <div id="configAlertBannerDashboard" style="display:none; margin-bottom: 16px;"></div>
+
           <!-- KPI Metric Cards -->
           <div class="kpi-grid">
-            <div class="kpi-card">
+            <div class="kpi-card clickable" role="button" tabindex="0" onclick="openInventoryByStatus('All')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openInventoryByStatus('All');}" title="View all registered devices">
               <div class="kpi-header">
                 <span class="kpi-label">Total Assets</span>
                 <div class="kpi-icon-wrap">
@@ -190,7 +291,7 @@
               <div class="kpi-subtext">All registered hardware</div>
             </div>
 
-            <div class="kpi-card">
+            <div class="kpi-card clickable" role="button" tabindex="0" onclick="openInventoryByStatus('Available')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openInventoryByStatus('Available');}" title="View available devices">
               <div class="kpi-header">
                 <span class="kpi-label">Available</span>
                 <div class="kpi-icon-wrap">
@@ -201,7 +302,7 @@
               <div class="kpi-subtext">Ready for deployment</div>
             </div>
 
-            <div class="kpi-card">
+            <div class="kpi-card clickable" role="button" tabindex="0" onclick="openInventoryByStatus('Assigned')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openInventoryByStatus('Assigned');}" title="View assigned devices">
               <div class="kpi-header">
                 <span class="kpi-label">Assigned</span>
                 <div class="kpi-icon-wrap">
@@ -212,7 +313,7 @@
               <div class="kpi-subtext">In active employee use</div>
             </div>
 
-            <div class="kpi-card">
+            <div class="kpi-card clickable" role="button" tabindex="0" onclick="openInventoryByStatus('In Repair')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openInventoryByStatus('In Repair');}" title="View devices in repair">
               <div class="kpi-header">
                 <span class="kpi-label">In Repair</span>
                 <div class="kpi-icon-wrap">
@@ -223,7 +324,7 @@
               <div class="kpi-subtext">Maintenance queue</div>
             </div>
 
-            <div class="kpi-card">
+            <div class="kpi-card clickable" role="button" tabindex="0" onclick="openInventoryByStatus('Retired')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openInventoryByStatus('Retired');}" title="View retired devices">
               <div class="kpi-header">
                 <span class="kpi-label">Retired</span>
                 <div class="kpi-icon-wrap">
@@ -232,6 +333,26 @@
               </div>
               <div class="kpi-value" id="statRetired">0</div>
               <div class="kpi-subtext">Decommissioned items</div>
+            </div>
+          </div>
+
+          <!-- Financial & Warranty Valuation Strip -->
+          <div class="financial-kpi-strip" id="dashboardFinancialRow" style="display: none;">
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Total Purchase Value</span>
+              <span class="fin-strip-val" id="statTotalPurchase">—</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Current Depreciated Value</span>
+              <span class="fin-strip-val fin-val-primary" id="statTotalCurrentVal">—</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Accumulated Depreciation</span>
+              <span class="fin-strip-val fin-val-warn" id="statTotalDepreciation">—</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Warranty Status</span>
+              <span class="fin-strip-val" id="statWarrantySummary" style="font-size: 13px;">—</span>
             </div>
           </div>
 
@@ -284,28 +405,28 @@
                 </div>
                 <div class="card-body">
                   <div class="status-overview-bar" id="dashboardStatusBar">
-                    <div class="status-segment seg-available" id="segAvailable" style="width: 0%;" title="Available"></div>
-                    <div class="status-segment seg-assigned" id="segAssigned" style="width: 0%;" title="Assigned"></div>
-                    <div class="status-segment seg-repair" id="segRepair" style="width: 0%;" title="In Repair"></div>
-                    <div class="status-segment seg-retired" id="segRetired" style="width: 0%;" title="Retired"></div>
+                    <div class="status-segment seg-available clickable" id="segAvailable" style="width: 0%;" onclick="openInventoryByStatus('Available')" title="View Available devices"></div>
+                    <div class="status-segment seg-assigned clickable" id="segAssigned" style="width: 0%;" onclick="openInventoryByStatus('Assigned')" title="View Assigned devices"></div>
+                    <div class="status-segment seg-repair clickable" id="segRepair" style="width: 0%;" onclick="openInventoryByStatus('In Repair')" title="View In Repair devices"></div>
+                    <div class="status-segment seg-retired clickable" id="segRetired" style="width: 0%;" onclick="openInventoryByStatus('Retired')" title="View Retired devices"></div>
                   </div>
                   <div class="status-legend-grid">
-                    <div class="status-legend-item">
+                    <div class="status-legend-item clickable" role="button" tabindex="0" onclick="openInventoryByStatus('Available')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openInventoryByStatus('Available');}" title="View Available devices">
                       <span class="status-legend-dot seg-available"></span>
                       <span class="status-legend-name">Available</span>
                       <span class="status-legend-val" id="legendAvailable">0</span>
                     </div>
-                    <div class="status-legend-item">
+                    <div class="status-legend-item clickable" role="button" tabindex="0" onclick="openInventoryByStatus('Assigned')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openInventoryByStatus('Assigned');}" title="View Assigned devices">
                       <span class="status-legend-dot seg-assigned"></span>
                       <span class="status-legend-name">Assigned</span>
                       <span class="status-legend-val" id="legendAssigned">0</span>
                     </div>
-                    <div class="status-legend-item">
+                    <div class="status-legend-item clickable" role="button" tabindex="0" onclick="openInventoryByStatus('In Repair')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openInventoryByStatus('In Repair');}" title="View In Repair devices">
                       <span class="status-legend-dot seg-repair"></span>
                       <span class="status-legend-name">In Repair</span>
                       <span class="status-legend-val" id="legendRepair">0</span>
                     </div>
-                    <div class="status-legend-item">
+                    <div class="status-legend-item clickable" role="button" tabindex="0" onclick="openInventoryByStatus('Retired')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openInventoryByStatus('Retired');}" title="View Retired devices">
                       <span class="status-legend-dot seg-retired"></span>
                       <span class="status-legend-name">Retired</span>
                       <span class="status-legend-val" id="legendRetired">0</span>
@@ -350,24 +471,35 @@
         <section id="view-inventory" class="app-view">
           <div class="page-header">
             <div>
-              <h1 class="page-title">Asset Inventory</h1>
-              <p class="page-subtitle">Search, filter, edit, and track the complete organizational hardware catalog.</p>
+              <h1 class="page-title" id="inventoryPageTitle">Asset Inventory</h1>
+              <p class="page-subtitle" id="inventoryPageSubtitle">Search, filter, edit, and track the complete organizational hardware catalog.</p>
             </div>
             <div class="page-actions">
               <button class="btn btn-secondary btn-sm" onclick="loadAssets()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
                 <span>Refresh</span>
               </button>
+              <button class="btn btn-secondary btn-sm" data-min-role="super_admin" onclick="openAssetImportModal()" title="Bulk import assets from Excel (.xlsx / .xls / .csv)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                <span>Upload Excel (.xlsx)</span>
+              </button>
               <button class="btn btn-secondary btn-sm" onclick="downloadExcel()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                 <span>Export Excel (.xlsx)</span>
               </button>
-              <button class="btn btn-primary btn-sm" onclick="switchView('register'); clearForm();">
+              <button class="btn btn-primary btn-sm" data-min-role="admin" onclick="switchView('register'); clearForm();">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                 <span>Add Asset</span>
               </button>
+              <button class="btn btn-danger btn-sm" data-min-role="super_admin" onclick="openDeleteAllAssetsModal()" style="background: rgba(220,38,38,0.1); color: #dc2626; border: 1px solid rgba(220,38,38,0.28);" title="Super Admin Only: Permanently remove all devices from catalog">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                <span>Delete All Devices</span>
+              </button>
             </div>
           </div>
+
+          <!-- Configuration Change Alerts (populated for Admins on re-enrollment config drift) -->
+          <div id="configAlertBannerInventory" style="display:none; margin-bottom: 16px;"></div>
 
           <!-- Search & Filter Controls Toolbar -->
           <div class="filter-toolbar">
@@ -376,27 +508,14 @@
                 <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                 <input type="text" id="searchInput" class="form-control" placeholder="Search by serial, service tag, model, employee, or department..." oninput="handleSearchInput()">
               </div>
-              <select id="typeFilterSelect" class="form-control" style="width: 155px; flex-shrink: 0;" onchange="setTypeFilter(this.value)">
-                <option value="All">All Categories</option>
-                <option value="Laptop">Laptops</option>
-                <option value="Desktop">Desktops</option>
-                <option value="Phone">Phones</option>
-                <option value="Headphone">Headphones</option>
-                <option value="Keyboard">Keyboards</option>
-                <option value="Mouse">Mouse</option>
-                <option value="Server">Servers</option>
-                <option value="Network">Network</option>
-                <option value="Monitor">Monitors</option>
-                <option value="Printer">Printers</option>
-                <option value="Audio / Conference">Audio / Conference</option>
-                <option value="Tablet">Tablets</option>
-                <option value="Other">Other</option>
-              </select>
-              <select id="osFilterSelect" class="form-control" style="width: 160px; flex-shrink: 0;" onchange="setOsFilter(this.value)">
+              <select id="osFilterSelect" class="form-control" style="width: 175px; flex-shrink: 0;" onchange="setOsFilter(this.value)">
                 <option value="All">All Operating Systems</option>
                 <option value="Ubuntu">Ubuntu / Linux</option>
                 <option value="Windows">Windows</option>
                 <option value="macOS">macOS (Apple)</option>
+              </select>
+              <select id="osVersionFilterSelect" class="form-control" style="width: 195px; flex-shrink: 0;" onchange="setOsVersionFilter(this.value)">
+                <option value="All">All OS Versions</option>
               </select>
             </div>
 
@@ -409,31 +528,178 @@
                 <button class="pill-btn" data-status="Retired" onclick="setFilter('Retired')">Retired</button>
               </div>
               <span id="inventoryCount" style="font-size: 12px; color: var(--text-secondary); white-space: nowrap;">Loading...</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnInvSortToggle" onclick="toggleInventorySort('id')" title="Toggle Asset ID order (Ascending / Descending)">ID: Asc ▲</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="saveCurrentInventoryFilter()" title="Save current search/category/OS filters">+ Save Filter</button>
+            </div>
+          </div>
+
+          <!-- Saved Filter Presets -->
+          <div id="savedFiltersBar" style="display: none; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px;"></div>
+
+          <!-- Bulk Selection Action Bar -->
+          <div class="bulk-action-bar" id="inventoryBulkBar">
+            <div style="font-size: 12.5px; font-weight: 600; color: var(--text-main);">
+              <span id="bulkSelectedCount">0</span> device(s) selected
+            </div>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+              <select id="bulkStatusSelect" class="form-control" data-min-role="admin" style="width: 135px; height: 30px; font-size: 12px; padding: 2px 8px;">
+                <option value="Available">Set Available</option>
+                <option value="Assigned">Set Assigned</option>
+                <option value="In Repair">Set In Repair</option>
+                <option value="Retired">Set Retired</option>
+                <option value="Deprecated">Set Deprecated</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" data-min-role="admin" onclick="applyBulkStatusAction()">Apply Status</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-min-role="admin" onclick="openBulkAssignPrompt()">Bulk Assign</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="printSelectedQrLabels()">Print QR Labels</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="exportSelectedExcel()">Export Selected</button>
+              <button type="button" class="btn btn-danger btn-sm" data-min-role="super_admin" onclick="executeBulkDelete()" style="background: rgba(220,38,38,0.12); color: #dc2626; border: 1px solid rgba(220,38,38,0.3);">Delete Selected</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="clearBulkSelection()">Clear</button>
             </div>
           </div>
 
           <!-- Enterprise Data Table -->
-          <div class="table-container">
+          <div class="table-container inventory-table-container" id="inventoryTableContainer">
             <table class="enterprise-table">
               <thead>
                 <tr>
-                  <th class="inv-col-id" style="text-align: center;">ID</th>
-                  <th class="inv-col-serial">Serial / Service Tag</th>
-                  <th class="inv-col-device">Device / Model</th>
+                  <th style="width: 34px; text-align: center;"><input type="checkbox" id="bulkSelectAllCheckbox" onchange="toggleSelectAllVisible(this.checked)" title="Select all visible rows"></th>
+                  <th class="inv-col-id sortable-th" style="text-align: center;" onclick="toggleInventorySort('id')" title="Click to sort by ID">ID <span id="sortInd-id">▲</span></th>
+                  <th class="inv-col-serial sortable-th" onclick="toggleInventorySort('serial_number')">Serial / Service Tag <span id="sortInd-serial_number"></span></th>
+                  <th class="inv-col-device sortable-th" onclick="toggleInventorySort('manufacturer')">Device / Model <span id="sortInd-manufacturer"></span></th>
                   <th class="inv-col-os">Operating System</th>
-                  <th class="inv-col-mac">MAC Address</th>
+                  <th class="inv-col-mac">MAC / Last Sync</th>
                   <th class="inv-col-specs">Hardware Specs</th>
-                  <th class="inv-col-assign">Assignment</th>
-                  <th class="inv-col-status" style="text-align: center;">Status</th>
+                  <th class="inv-col-assign">Assignment &amp; Handover <span class="sortable-th" onclick="toggleInventorySort('assigned_date')" title="Sort by Assign Date" style="font-size:10px; color:var(--primary);">(Date <span id="sortInd-assigned_date"></span>)</span></th>
+                  <th class="inv-col-value sortable-th" onclick="toggleInventorySort('purchase_price')">Purchase &amp; Value <span id="sortInd-purchase_price"></span> <span onclick="event.stopPropagation(); toggleInventorySort('warranty_expiry')" title="Sort by Warranty Expiry" style="font-size:10px; color:var(--primary);">(War <span id="sortInd-warranty_expiry"></span>)</span></th>
+                  <th class="inv-col-status sortable-th" style="text-align: center;" onclick="toggleInventorySort('status')">Status <span id="sortInd-status"></span></th>
                   <th class="inv-col-actions" style="text-align: right; padding-right: 12px;">Actions</th>
                 </tr>
               </thead>
               <tbody id="inventoryTableBody">
                 <tr>
-                  <td colspan="9" style="text-align: center; padding: 40px; color: var(--text-secondary);">
+                  <td colspan="11" style="text-align: center; padding: 40px; color: var(--text-secondary);">
                     Connecting to inventory database...
                   </td>
                 </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Sticky Bottom Horizontal Scrollbar (Always stays pinned at bottom of screen) -->
+          <div id="inventoryStickyHScroll" class="sticky-hscroll-bar" style="display: none;" aria-label="Scroll inventory table left and right">
+            <div id="inventoryStickyHScrollSpacer" class="sticky-hscroll-spacer"></div>
+          </div>
+
+          <!-- Pagination Strip -->
+          <div class="pagination-strip" id="inventoryPaginationStrip">
+            <div id="inventoryPaginationInfo">Showing 0 assets</div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <label style="font-size: 12px;">Per page:</label>
+              <select id="inventoryPerPageSelect" class="form-control" style="width: 78px; height: 28px; font-size: 12px; padding: 2px 6px;" onchange="changeInventoryPerPage(this.value)">
+                <option value="25">25</option>
+                <option value="50" selected>50</option>
+                <option value="100">100</option>
+                <option value="250">250</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnInvPrevPage" onclick="goToInventoryPage(currentInventoryPage - 1)">Prev</button>
+              <span id="inventoryPageIndicator">Page 1 / 1</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnInvNextPage" onclick="goToInventoryPage(currentInventoryPage + 1)">Next</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- VIEW: REPAIRS & MAINTENANCE TICKETS                              -->
+        <!-- ================================================================ -->
+        <section id="view-repairs" class="app-view">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">Repairs &amp; Maintenance</h1>
+              <p class="page-subtitle">Track hardware repair tickets, service vendors, warranty claims, and total maintenance cost.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-sm" onclick="loadRepairsView()">Refresh</button>
+              <button class="btn btn-primary btn-sm" data-min-role="admin" onclick="openRepairModal(null)">+ Log Repair Ticket</button>
+            </div>
+          </div>
+          <div class="financial-kpi-strip" style="margin-bottom: 16px;">
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Open Tickets</span>
+              <span class="fin-strip-val" style="color: var(--warning-text);" id="repairsStatOpen">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Total Logged Tickets</span>
+              <span class="fin-strip-val" id="repairsStatTotal">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Cumulative Repair Cost</span>
+              <span class="fin-strip-val fin-val-primary" id="repairsStatCost">₹0.00</span>
+            </div>
+          </div>
+          <div class="table-container">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th>Ticket</th>
+                  <th>Device &amp; Serial</th>
+                  <th>Issue &amp; Service Vendor</th>
+                  <th>Sent / Expected Return</th>
+                  <th>Repair Cost</th>
+                  <th style="text-align: center;">Status</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="repairsTableBody">
+                <tr><td colspan="7" style="text-align: center; padding: 32px; color: var(--text-secondary);">Loading repairs...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- VIEW: SOFTWARE LICENSES & SUBSCRIPTIONS                          -->
+        <!-- ================================================================ -->
+        <section id="view-licenses" class="app-view">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">Software Licenses &amp; Subscriptions</h1>
+              <p class="page-subtitle">Manage commercial licenses, SaaS seat allocations, renewals, and employee seat usage.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-sm" onclick="loadLicensesView()">Refresh</button>
+              <button class="btn btn-primary btn-sm" data-min-role="admin" onclick="openLicenseFormModal(null)">+ Add License</button>
+            </div>
+          </div>
+          <div class="financial-kpi-strip" style="margin-bottom: 16px;">
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Total Software Titles</span>
+              <span class="fin-strip-val" id="licStatCount">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Allocated Seats</span>
+              <span class="fin-strip-val fin-val-primary" id="licStatUsedSeats">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Available Seats</span>
+              <span class="fin-strip-val" style="color: var(--success-text);" id="licStatAvailSeats">0</span>
+            </div>
+          </div>
+          <div class="table-container">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th>Software &amp; Vendor</th>
+                  <th>Type &amp; Key</th>
+                  <th>Seat Utilization</th>
+                  <th>Renewal Date</th>
+                  <th>Cost</th>
+                  <th>Assigned Staff / Devices</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="licensesTableBody">
+                <tr><td colspan="7" style="text-align: center; padding: 32px; color: var(--text-secondary);">Loading software licenses...</td></tr>
               </tbody>
             </table>
           </div>
@@ -445,8 +711,8 @@
         <section id="view-scan" class="app-view">
           <div class="page-header">
             <div>
-              <h1 class="page-title">Scan Barcode & Hardware Labels</h1>
-              <p class="page-subtitle">Scan device barcodes or physical backplate stickers with camera or image upload. Details auto-enrich with zero API key.</p>
+              <h1 class="page-title">Scan QR, Barcode &amp; Text OCR</h1>
+              <p class="page-subtitle">Choose QR Code, 1D Barcode, Text OCR, or Auto mode via live camera or image upload to extract serial numbers and specs.</p>
             </div>
             <div class="page-actions">
               <button class="btn btn-secondary btn-sm" onclick="switchView('inventory')">
@@ -466,7 +732,11 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
                   <span>Camera & Optical Scanner</span>
                 </div>
-                <div style="display: flex; gap: 6px;">
+                <div style="display: flex; gap: 6px; align-items: center;">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnFlipCameraHeader" onclick="flipCameraFacing()" title="Switch between Back and Front camera">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><path d="M17 1l4 4-4 4"></path><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><path d="M7 23l-4-4 4-4"></path><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
+                    <span id="btnFlipCameraHeaderLabel">Switch to Front</span>
+                  </button>
                   <button class="btn btn-primary btn-sm" id="btnToggleCamera" onclick="toggleCamera()">
                     <span>Start Camera Scan</span>
                   </button>
@@ -474,10 +744,45 @@
               </div>
 
               <div class="card-body" style="display: flex; flex-direction: column; gap: 14px;">
-                <!-- Camera Device Selector -->
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <select id="cameraSelect" class="form-control" style="font-size: 12.5px;" onchange="switchCamera(this.value)">
-                    <option value="">Detecting Cameras...</option>
+                <!-- User Selectable Scan Mode -->
+                <div>
+                  <div class="form-label" style="margin-bottom: 6px;">Select Scanner Mode (What to Scan)</div>
+                  <div class="scan-mode-bar" id="scanModeBar">
+                    <button type="button" class="scan-mode-btn active" data-scan-mode="auto" onclick="setScanMode('auto')" title="Detect QR codes, 1D barcodes, and OCR text automatically">
+                      <span>Auto (All)</span>
+                      <span style="font-size: 10px; font-weight: 500; opacity: 0.85;">QR + Bar + OCR</span>
+                    </button>
+                    <button type="button" class="scan-mode-btn" data-scan-mode="qr" onclick="setScanMode('qr')" title="Scan 2D QR / DataMatrix codes with serial numbers">
+                      <span>QR Code</span>
+                      <span style="font-size: 10px; font-weight: 500; opacity: 0.85;">2D Serial QR</span>
+                    </button>
+                    <button type="button" class="scan-mode-btn" data-scan-mode="barcode" onclick="setScanMode('barcode')" title="Scan 1D linear barcodes (Code128, Code39, EAN)">
+                      <span>Barcode</span>
+                      <span style="font-size: 10px; font-weight: 500; opacity: 0.85;">1D Laser Bar</span>
+                    </button>
+                    <button type="button" class="scan-mode-btn" data-scan-mode="ocr" onclick="setScanMode('ocr')" title="Read printed serial number and sticker text via Camera OCR">
+                      <span>Text OCR</span>
+                      <span style="font-size: 10px; font-weight: 500; opacity: 0.85;">Printed Label</span>
+                    </button>
+                  </div>
+                  <div id="scanModeHint" style="font-size: 11.5px; color: var(--text-secondary); margin-top: 6px; padding: 6px 9px; background: var(--bg-app); border-radius: 6px; border: 1px solid var(--border-color);">
+                    <strong>Auto Mode:</strong> Live camera reads both QR codes &amp; 1D barcodes, or click Capture below to run QR + Barcode + Text OCR together.
+                  </div>
+                </div>
+
+                <!-- Camera Device & Front/Back Selector -->
+                <div class="camera-control-row">
+                  <div class="camera-facing-toggle" role="group" aria-label="Camera Facing Direction">
+                    <button type="button" class="camera-facing-btn active" id="btnCamFacingBack" data-facing="environment" onclick="setCameraFacing('environment')" title="Use Back / Rear Camera">
+                      Back Cam
+                    </button>
+                    <button type="button" class="camera-facing-btn" id="btnCamFacingFront" data-facing="user" onclick="setCameraFacing('user')" title="Use Front / Selfie Camera">
+                      Front Cam
+                    </button>
+                  </div>
+                  <select id="cameraSelect" class="form-control" style="font-size: 12.5px; flex: 1; min-width: 170px;" onchange="switchCamera(this.value)">
+                    <option value="__facing_environment__">Back / Rear Camera (Auto)</option>
+                    <option value="__facing_user__">Front / Selfie Camera (Auto)</option>
                   </select>
                 </div>
 
@@ -485,14 +790,19 @@
                 <div class="scanner-viewport-box" id="scanner-viewport">
                   <div id="reader"></div>
                   <div class="scanner-overlay-aim">
-                    <div class="scanner-laser"></div>
+                    <div class="scanner-laser" id="scannerLaserBox"></div>
                   </div>
+                  <div class="scanner-cam-badge" id="scannerCamBadge">Back Camera</div>
+                  <button type="button" class="scanner-flip-btn" id="btnFlipCameraOverlay" onclick="flipCameraFacing()" title="Flip Front / Back Camera">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><path d="M17 1l4 4-4 4"></path><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><path d="M7 23l-4-4 4-4"></path><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
+                    <span id="btnFlipCameraOverlayLabel">Front</span>
+                  </button>
                 </div>
 
                 <!-- Snapshot Frame Button -->
                 <button id="btnCaptureFrame" class="btn btn-secondary btn-sm" style="display: none; width: 100%; font-weight: 600;" onclick="captureCameraSnapshot()">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="3"></circle></svg>
-                  <span>Snapshot & AI Scan This Device Label</span>
+                  <span id="btnCaptureFrameLabel">Snapshot &amp; AI Scan This Device Label</span>
                 </button>
 
                 <!-- Auto-Fill Toggle -->
@@ -587,25 +897,35 @@
                       <span class="inspector-label">Product / SKU Code</span>
                       <span class="inspector-val" id="inspProductCode">—</span>
                     </div>
-                    <div class="inspector-spec-row">
-                      <span class="inspector-label">Processor (CPU)</span>
+                    <div class="inspector-spec-row" id="inspRowCpu">
+                      <span class="inspector-label" id="inspCpuLabel">Processor (CPU)</span>
                       <span class="inspector-val" id="inspCpu">—</span>
                     </div>
-                    <div class="inspector-spec-row">
-                      <span class="inspector-label">Memory (RAM)</span>
+                    <div class="inspector-spec-row" id="inspRowRam">
+                      <span class="inspector-label" id="inspRamLabel">Memory (RAM)</span>
                       <span class="inspector-val" id="inspRam">—</span>
                     </div>
-                    <div class="inspector-spec-row">
-                      <span class="inspector-label">Storage</span>
+                    <div class="inspector-spec-row" id="inspRowStorage">
+                      <span class="inspector-label" id="inspStorageLabel">Storage</span>
                       <span class="inspector-val" id="inspStorage">—</span>
                     </div>
-                    <div class="inspector-spec-row">
-                      <span class="inspector-label">Operating System</span>
+                    <div class="inspector-spec-row" id="inspRowOs">
+                      <span class="inspector-label" id="inspOsLabel">Operating System</span>
                       <span class="inspector-val" id="inspOs">—</span>
                     </div>
                   </div>
 
-                  <div id="inspNotesBox" style="font-size: 12px; color: var(--text-secondary); background: var(--bg-app); border: 1px solid var(--border-color); padding: 10px 12px; border-radius: var(--radius-md); margin-bottom: 18px; line-height: 1.45;"></div>
+                  <div id="inspNotesBox" style="font-size: 12px; color: var(--text-secondary); background: var(--bg-app); border: 1px solid var(--border-color); padding: 10px 12px; border-radius: var(--radius-md); margin-bottom: 12px; line-height: 1.45;"></div>
+
+                  <div id="inspFullInventoryDetails" style="display: none; margin-bottom: 14px; padding: 10px 12px; background: var(--primary-subtle); border: 1px solid var(--primary-border); border-radius: var(--radius-md); font-size: 12px;"></div>
+
+                  <div id="inspRawSection" style="display: none; margin-bottom: 16px; padding: 10px 12px; background: #F8FAFC; border: 1px solid var(--border-color); border-radius: var(--radius-md);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
+                      <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary);">Detected Raw Output (Click any to use as Serial)</span>
+                      <span class="code-badge" id="inspScanMethodBadge" style="font-size: 10.5px;">AUTO</span>
+                    </div>
+                    <div id="inspRawChips" style="display: flex; flex-wrap: wrap; gap: 5px;"></div>
+                  </div>
 
                   <div style="display: flex; gap: 10px;">
                     <button class="btn btn-primary" style="flex: 1;" onclick="switchView('register')">
@@ -652,6 +972,11 @@
                 <input type="hidden" id="assetId">
                 <input type="hidden" id="barcode">
                 <input type="hidden" id="barcode_format" value="CODE128">
+                <input type="hidden" id="bill_filename">
+                <input type="hidden" id="bill_original_name">
+                <input type="hidden" id="bill_mime_type">
+                <input type="hidden" id="bill_details_json">
+                <input type="hidden" id="assigned_employee_id">
 
                 <!-- Section 1: Device Identification -->
                 <div class="form-section">
@@ -673,7 +998,7 @@
                       </div>
                     </div>
                     <div class="form-group">
-                      <label class="form-label" for="device_name">Device Name / Hostname</label>
+                      <label class="form-label" for="device_name" id="label_device_name">Device Name / Hostname</label>
                       <input type="text" id="device_name" class="form-control" placeholder="e.g. zapoffice1, DESKTOP-PC">
                     </div>
                     <div class="form-group">
@@ -682,7 +1007,7 @@
                     </div>
                     <div class="form-group">
                       <label class="form-label" for="asset_type">Device Category</label>
-                      <select id="asset_type" class="form-control">
+                      <select id="asset_type" class="form-control" onchange="onAssetCategoryChange(this.value)">
                         <option value="Laptop">Laptop / Notebook</option>
                         <option value="Desktop">Desktop / Workstation</option>
                         <option value="Phone">Phone</option>
@@ -713,33 +1038,33 @@
                 <div class="form-section">
                   <div class="form-section-title">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 15px; height: 15px;"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>
-                    <span>2. Hardware Specifications</span>
+                    <span id="section2Title">2. Hardware Specifications</span>
                   </div>
                   <div class="form-grid-3">
-                    <div class="form-group">
-                      <label class="form-label" for="cpu">Processor (CPU)</label>
+                    <div class="form-group" id="group_cpu">
+                      <label class="form-label" for="cpu" id="label_cpu">Processor (CPU)</label>
                       <input type="text" id="cpu" class="form-control" placeholder="e.g. Intel Core i5-1135G7, Apple M2">
                     </div>
-                    <div class="form-group">
-                      <label class="form-label" for="ram">Memory (RAM)</label>
+                    <div class="form-group" id="group_ram">
+                      <label class="form-label" for="ram" id="label_ram">Memory (RAM)</label>
                       <input type="text" id="ram" class="form-control" placeholder="e.g. 16 GB DDR4, 8 GB Unified">
                     </div>
-                    <div class="form-group">
-                      <label class="form-label" for="storage">Storage Capacity (SSD/HDD)</label>
+                    <div class="form-group" id="group_storage">
+                      <label class="form-label" for="storage" id="label_storage">Storage Capacity (SSD/HDD)</label>
                       <input type="text" id="storage" class="form-control" placeholder="e.g. 512 GB NVMe SSD">
                     </div>
-                    <div class="form-group">
-                      <label class="form-label" for="motherboard">Motherboard / Mainboard</label>
+                    <div class="form-group" id="group_motherboard">
+                      <label class="form-label" for="motherboard" id="label_motherboard">Motherboard / Mainboard</label>
                       <input type="text" id="motherboard" class="form-control" placeholder="e.g. Dell Inc. 04HG7M, ASUS B550">
                     </div>
-                    <div class="form-group" style="grid-column: span 2;">
-                      <label class="form-label" for="os_name">Operating System</label>
+                    <div class="form-group" id="group_os_name" style="grid-column: span 2;">
+                      <label class="form-label" for="os_name" id="label_os_name">Operating System</label>
                       <input type="text" id="os_name" class="form-control" placeholder="e.g. Ubuntu 24.04 LTS, Windows 11 Pro, macOS Sonoma">
                     </div>
                   </div>
 
                   <!-- Granular Component Details Sub-Grid -->
-                  <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-color);">
+                  <div id="groupGranularHardware" style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-color);">
                     <div style="font-size: 11.5px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 10px;">
                       Granular Component Serials &amp; Hardware Details
                     </div>
@@ -782,6 +1107,10 @@
                         <label class="form-label" for="storage_serial">Storage Serial No.</label>
                         <input type="text" id="storage_serial" class="form-control" placeholder="Disk Hardware Serial">
                       </div>
+                      <div class="form-group">
+                        <label class="form-label" for="storage_size">Storage Size</label>
+                        <input type="text" id="storage_size" class="form-control" placeholder="e.g. 512 GB, 1 TB">
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -795,16 +1124,36 @@
                   <div class="form-grid-3">
                     <div class="form-group">
                       <label class="form-label" for="status">Asset Status</label>
-                      <select id="status" class="form-control">
+                      <select id="status" class="form-control" onchange="handleFormStatusChange(this.value)">
                         <option value="Available">Available (In Stock)</option>
                         <option value="Assigned">Assigned (In Use)</option>
                         <option value="In Repair">In Repair</option>
                         <option value="Retired">Retired</option>
+                        <option value="Deprecated">Deprecated (End of Life / Retired)</option>
+                      </select>
+                    </div>
+                    <div class="form-group" id="groupDeprecatedAt" style="display: none;">
+                      <label class="form-label" for="deprecated_at">Deprecation Date</label>
+                      <input type="text" id="deprecated_at" class="form-control" placeholder="YYYY-MM-DD">
+                    </div>
+                    <div class="form-group" id="groupDeprecationReason" style="display: none;">
+                      <label class="form-label" for="deprecation_reason">Deprecation Reason</label>
+                      <input type="text" id="deprecation_reason" class="form-control" placeholder="e.g. Obsolete hardware, Damaged beyond repair">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="formEmployeeSelect">Select Employee (Auto-Fetch Details)</label>
+                      <select id="formEmployeeSelect" class="form-control" onchange="onFormEmployeeDropdownChange(this.value)">
+                        <option value="">-- Choose from Employee Directory --</option>
                       </select>
                     </div>
                     <div class="form-group">
                       <label class="form-label" for="assigned_to">Assigned Employee</label>
-                      <input type="text" id="assigned_to" class="form-control" placeholder="Employee Name / Email">
+                      <input type="text" id="assigned_to" class="form-control" list="employeeOptionsList" placeholder="Select or type Name / Email / Emp ID" oninput="onFormAssignedToInput(this.value)">
+                      <datalist id="employeeOptionsList"></datalist>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="assigned_date">Assign Date</label>
+                      <input type="date" id="assigned_date" class="form-control">
                     </div>
                     <div class="form-group">
                       <label class="form-label" for="department">Department</label>
@@ -814,25 +1163,171 @@
                       <label class="form-label" for="location">Location / Office</label>
                       <input type="text" id="location" class="form-control" placeholder="e.g. Floor 2, HQ Office">
                     </div>
-                    <div class="form-group">
-                      <label class="form-label" for="ip_address">IP Address</label>
+                    <div class="form-group" id="group_ip_address">
+                      <label class="form-label" for="ip_address" id="label_ip_address">IP Address</label>
                       <input type="text" id="ip_address" class="form-control" placeholder="e.g. 192.168.1.100">
                     </div>
-                    <div class="form-group">
-                      <label class="form-label" for="mac_address">MAC Address</label>
+                    <div class="form-group" id="group_mac_address">
+                      <label class="form-label" for="mac_address" id="label_mac_address">MAC Address</label>
                       <input type="text" id="mac_address" class="form-control" placeholder="e.g. 00:1A:2B:3C:4D:5E">
+                    </div>
+                  </div>
+                  <!-- Auto-Fetched Employee Details Preview -->
+                  <div id="formFetchedEmployeeCard" class="emp-detail-grid" style="display: none; margin-top: 12px;"></div>
+                </div>
+
+                <!-- Section 4: Purchase Bill (AI Auto-Read), Warranty & Depreciation -->
+                <div class="form-section">
+                  <div class="form-section-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 15px; height: 15px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                    <span>4. Purchase Bill (AI Auto-Read), Warranty &amp; Depreciation</span>
+                  </div>
+
+                  <!-- Bill Upload & AI Extraction Box -->
+                  <div class="bill-upload-box" id="billDropZone">
+                    <div class="bill-upload-left">
+                      <div class="bill-upload-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 22px; height: 22px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                      </div>
+                      <div>
+                        <div style="font-weight: 600; font-size: 13.5px; color: var(--text-main);">
+                          Upload Purchase Bill / Tax Invoice (JPG, PNG, WEBP, or PDF)
+                        </div>
+                        <div style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;">
+                          AI automatically reads your bill to fetch Purchase Date, Vendor Details, Price, Invoice No., Warranty, and calculates Depreciated Value.
+                        </div>
+                        <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--text-secondary); cursor: pointer;">
+                          <input type="checkbox" id="billAutoFillDeviceSpecs" checked>
+                          <span>Also auto-fill empty Device Brand / Model / Serial fields from bill</span>
+                        </label>
+                      </div>
+                    </div>
+                    <div class="bill-upload-actions">
+                      <label class="btn btn-primary btn-sm" style="cursor: pointer; margin: 0;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                        <span>Upload &amp; Read Bill with AI</span>
+                        <input type="file" id="billFileInput" accept="image/*,.pdf,application/pdf" style="display: none;" onchange="handleBillFileSelect(event)">
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- AI Reading Status / Attached Bill Chip -->
+                  <div id="billStatusBanner" class="bill-status-banner" style="display: none;"></div>
+                  <div id="attachedBillCard" class="attached-bill-card" style="display: none;">
+                    <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                      <span class="bill-file-badge" id="attachedBillTypeBadge">BILL</span>
+                      <div style="min-width: 0;">
+                        <div style="font-weight: 600; font-size: 13px; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" id="attachedBillName">invoice.pdf</div>
+                        <div style="font-size: 11.5px; color: var(--text-secondary);" id="attachedBillMeta">Attached to asset</div>
+                      </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                      <button type="button" class="btn btn-primary btn-sm" onclick="openFormBillPreview()">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                        <span>View More</span>
+                      </button>
+                      <button type="button" class="btn btn-danger btn-sm" onclick="removeFormBill()" style="background: rgba(220,38,38,0.08); color: #dc2626; border: 1px solid rgba(220,38,38,0.2);">
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div id="billScannedPreviewBox" class="bill-scanned-summary-box" style="display: none;"></div>
+
+                  <!-- Purchase, Vendor & Warranty Inputs -->
+                  <div class="form-grid-3" style="margin-top: 14px;">
+                    <div class="form-group">
+                      <label class="form-label" for="purchase_date">Purchase Date</label>
+                      <input type="date" id="purchase_date" class="form-control" oninput="onPurchaseOrWarrantyInput()">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="invoice_number">Invoice / Bill Number</label>
+                      <input type="text" id="invoice_number" class="form-control" placeholder="e.g. INV-2025-0412">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="vendor_name">Vendor / Seller Name</label>
+                      <input type="text" id="vendor_name" class="form-control" placeholder="e.g. Amazon Business, Dell India, Croma">
+                    </div>
+
+                    <div class="form-group" style="grid-column: span 2;">
+                      <label class="form-label" for="vendor_details">Vendor Details (GSTIN / Phone / Email / Address)</label>
+                      <input type="text" id="vendor_details" class="form-control" placeholder="e.g. GSTIN: 27AAAC..., Ph: +91-..., Bengaluru">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="purchase_price">Purchase Price &amp; Currency</label>
+                      <div style="display: flex; gap: 6px;">
+                        <select id="currency" class="form-control" style="width: 88px; flex-shrink: 0;" onchange="updateLiveDepreciationPreview()">
+                          <option value="INR">INR (₹)</option>
+                          <option value="USD">USD ($)</option>
+                          <option value="EUR">EUR (€)</option>
+                          <option value="GBP">GBP (£)</option>
+                        </select>
+                        <input type="number" id="purchase_price" class="form-control" step="0.01" min="0" placeholder="e.g. 64990.00" oninput="updateLiveDepreciationPreview()">
+                      </div>
+                    </div>
+
+                    <div class="form-group">
+                      <label class="form-label" for="warranty_months">Warranty Period (Months)</label>
+                      <input type="number" id="warranty_months" class="form-control" min="0" step="1" placeholder="e.g. 12, 24, 36" oninput="onPurchaseOrWarrantyInput()">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="warranty_expiry">Warranty Expiry Date</label>
+                      <input type="date" id="warranty_expiry" class="form-control" oninput="updateLiveDepreciationPreview()">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="depreciation_method">Depreciation Method</label>
+                      <select id="depreciation_method" class="form-control" onchange="updateLiveDepreciationPreview()">
+                        <option value="Straight-Line">Straight-Line (SLM)</option>
+                        <option value="Declining-Balance">Declining-Balance (WDV)</option>
+                      </select>
+                    </div>
+
+                    <div class="form-group">
+                      <label class="form-label" for="useful_life_years">Useful Life (Years)</label>
+                      <input type="number" id="useful_life_years" class="form-control" step="0.5" min="0.5" max="25" value="3" oninput="updateLiveDepreciationPreview()">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="salvage_value">Salvage / Residual Value</label>
+                      <input type="number" id="salvage_value" class="form-control" step="0.01" min="0" value="0" oninput="updateLiveDepreciationPreview()">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="depreciated_value_display">Current Depreciated Value</label>
+                      <input type="text" id="depreciated_value_display" class="form-control" readonly placeholder="Auto-calculated" style="background: var(--bg-app); font-weight: 700; color: var(--primary);">
+                    </div>
+                  </div>
+
+                  <!-- Live Depreciation & Warranty Breakdown Card -->
+                  <div id="depreciationPreviewCard" class="depreciation-preview-card" style="display: none;">
+                    <div class="dep-preview-item">
+                      <span class="dep-label">Purchase Price</span>
+                      <span class="dep-val" id="depPreviewPrice">—</span>
+                    </div>
+                    <div class="dep-preview-item">
+                      <span class="dep-label">Current Book Value</span>
+                      <span class="dep-val dep-val-highlight" id="depPreviewCurrent">—</span>
+                    </div>
+                    <div class="dep-preview-item">
+                      <span class="dep-label">Depreciated So Far</span>
+                      <span class="dep-val dep-val-loss" id="depPreviewLoss">—</span>
+                    </div>
+                    <div class="dep-preview-item">
+                      <span class="dep-label">Annual Depreciation</span>
+                      <span class="dep-val" id="depPreviewAnnual">—</span>
+                    </div>
+                    <div class="dep-preview-item">
+                      <span class="dep-label">Warranty Status</span>
+                      <span class="dep-val" id="depPreviewWarranty">—</span>
                     </div>
                   </div>
                 </div>
 
-                <!-- Section 4: Notes -->
+                <!-- Section 5: Notes -->
                 <div class="form-section">
                   <div class="form-section-title">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 15px; height: 15px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-                    <span>4. Additional Remarks & Condition</span>
+                    <span>5. Additional Remarks &amp; Condition</span>
                   </div>
                   <div class="form-group full-width">
-                    <textarea id="notes" class="form-control" rows="2" placeholder="Purchase date, warranty duration, peripheral accessories, or physical condition remarks..."></textarea>
+                    <textarea id="notes" class="form-control" rows="2" placeholder="Peripheral accessories, warranty claim notes, or physical condition remarks..."></textarea>
                   </div>
                 </div>
 
@@ -951,6 +1446,178 @@
         </section>
 
         <!-- ================================================================ -->
+        <!-- VIEW: EMPLOYEE DIRECTORY & ASSET ASSIGNMENT                      -->
+        <!-- ================================================================ -->
+        <section id="view-employees" class="app-view">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">Employee Directory &amp; Assignments</h1>
+              <p class="page-subtitle">Upload employee rosters (CSV, Excel, PDF, or image), manage staff details, and assign or deassign assets directly.</p>
+            </div>
+            <div class="page-actions">
+              <a class="btn btn-secondary btn-sm" href="/api/employees/template.csv" download="employee_list_template.csv" style="text-decoration: none;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <span>Sample CSV</span>
+              </a>
+              <label class="btn btn-secondary btn-sm" style="cursor: pointer; margin: 0;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                <span>Upload Employee List</span>
+                <input type="file" id="employeeUploadInput" accept=".csv,.tsv,.xlsx,.pdf,image/*" style="display: none;" onchange="handleEmployeeUpload(event)">
+              </label>
+              <button class="btn btn-primary btn-sm" onclick="openEmployeeFormModal()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                <span>Add Employee</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Employee Summary KPIs -->
+          <div class="financial-kpi-strip" style="margin-bottom: 18px;">
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Total Employees</span>
+              <span class="fin-strip-val" id="empStatTotal">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Active Staff</span>
+              <span class="fin-strip-val" style="color: #059669;" id="empStatActive">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Staff With Devices</span>
+              <span class="fin-strip-val fin-val-primary" id="empStatWithAssets">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Assigned Devices</span>
+              <span class="fin-strip-val" id="empStatAssignedDevices">0</span>
+            </div>
+          </div>
+
+          <!-- Upload Status Banner -->
+          <div id="empUploadStatusBanner" class="bill-status-banner" style="display: none; margin-bottom: 10px;"></div>
+          <div id="empImportProgressBox" style="display: none; margin-bottom: 14px;"></div>
+
+          <!-- Search & Filter Toolbar -->
+          <div class="filter-toolbar">
+            <div class="filter-group-left">
+              <div class="search-input-wrap">
+                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                <input type="text" id="empSearchInput" class="form-control" placeholder="Search by name, email ID, employee ID, designation, or department..." oninput="handleEmpSearchInput()">
+              </div>
+              <select id="empDeptSelect" class="form-control" style="width: 175px; flex-shrink: 0;" onchange="loadEmployees()">
+                <option value="All">All Departments</option>
+              </select>
+              <select id="empStatusSelect" class="form-control" style="width: 135px; flex-shrink: 0;" onchange="loadEmployees()">
+                <option value="All">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </div>
+            <span id="employeesCount" style="font-size: 12px; color: var(--text-secondary); white-space: nowrap;">Loading...</span>
+          </div>
+
+          <!-- Employees Table -->
+          <div class="table-container">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th style="width: 95px;">Emp ID</th>
+                  <th>Employee Name &amp; Email ID</th>
+                  <th>Designation</th>
+                  <th>Department &amp; Location</th>
+                  <th>Assigned Assets</th>
+                  <th style="width: 90px; text-align: center;">Status</th>
+                  <th style="width: 245px; text-align: right; padding-right: 12px;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="employeesTableBody">
+                <tr>
+                  <td colspan="7" style="text-align: center; padding: 40px; color: var(--text-secondary);">
+                    Loading employee directory...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- VIEW: AUDIT TRAIL & ACTIVITY LOG                                 -->
+        <!-- ================================================================ -->
+        <section id="view-logs" class="app-view">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">Device Audit Trail &amp; Activity Log</h1>
+              <p class="page-subtitle">Permanent records of all device changes, employee assignments, hardware modifications, and deprecations.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-sm" onclick="loadAuditLogs()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                <span>Refresh Logs</span>
+              </button>
+              <button class="btn btn-primary btn-sm" onclick="downloadLogsExcel()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <span>Export Audit Log (.xlsx)</span>
+              </button>
+              <button class="btn btn-danger btn-sm" data-min-role="super_admin" onclick="confirmClearAllLogs()" style="background: rgba(220,38,38,0.1); color: #dc2626; border: 1px solid rgba(220,38,38,0.25);" title="Clear audit history records">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                <span>Clear All Logs</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Filter & Search Toolbar -->
+          <div class="filter-toolbar">
+            <div class="filter-group-left">
+              <div class="search-input-wrap">
+                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                <input type="text" id="logSearchInput" class="form-control" placeholder="Search by serial number, device name, employee, or user..." oninput="handleLogSearchInput()">
+              </div>
+              <select id="logActionSelect" class="form-control" style="width: 195px; flex-shrink: 0;" onchange="setLogActionFilter(this.value)">
+                <option value="All">All Event Types</option>
+                <option value="REGISTERED">New Device Enrolled</option>
+                <option value="ASSIGNED">Device Assigned</option>
+                <option value="REASSIGNED">Device Reassigned</option>
+                <option value="UNASSIGNED">Device Unassigned</option>
+                <option value="MODIFIED">Specs &amp; Details Changed</option>
+                <option value="STATUS_CHANGE">Status Updated</option>
+                <option value="DEPRECATED">Device Deprecated / Retired</option>
+                <option value="DELETED">Catalog Archive Record</option>
+              </select>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <div class="filter-pills">
+                <button type="button" class="pill-btn active" id="btnLogModeDevices" onclick="setLogViewMode('devices')">By Device</button>
+                <button type="button" class="pill-btn" id="btnLogModeAll" onclick="setLogViewMode('all')">All Events</button>
+              </div>
+              <span id="logsCount" style="font-size: 12px; color: var(--text-secondary); white-space: nowrap;">Loading records...</span>
+            </div>
+          </div>
+
+          <!-- Enterprise Logs Container -->
+          <div class="table-container">
+            <table class="enterprise-table">
+              <thead id="logsTableHead">
+                <tr>
+                  <th style="width: 210px;">Device / Serial Tag</th>
+                  <th style="width: 170px;">Status &amp; Assignee</th>
+                  <th>Latest Activity</th>
+                  <th style="width: 165px;">Last Updated</th>
+                  <th style="width: 85px; text-align: center;">Events</th>
+                  <th style="width: 145px; text-align: right; padding-right: 12px;">Action</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody">
+                <tr>
+                  <td colspan="6" style="text-align: center; padding: 40px; color: var(--text-secondary);">
+                    Loading audit trail and device activity records...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
         <!-- VIEW 6: SETTINGS & REMOTE ENROLLMENT                             -->
         <!-- ================================================================ -->
         <section id="view-settings" class="app-view">
@@ -958,6 +1625,46 @@
             <div>
               <h1 class="page-title">Settings & Remote Discovery</h1>
               <p class="page-subtitle">System configuration, network agent enrollment, and database environment status.</p>
+            </div>
+          </div>
+
+          <div class="card" id="settingsBrandingCard" data-min-role="super_admin" style="margin-bottom: 18px;">
+            <div class="card-header">
+              <div class="card-title"><span>Organization Branding — Logo &amp; Application Name (Super Admin)</span></div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="resetBrandingDefaults()">Reset Default</button>
+            </div>
+            <div class="card-body">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 18px;">
+                <div id="brandingPreviewBox" style="width: 68px; height: 68px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-surface-hover); display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;">
+                  {% if branding.has_logo %}
+                    <img src="{{ branding.logo_url }}" alt="{{ branding.app_name }}" style="width: 100%; height: 100%; object-fit: contain;">
+                  {% else %}
+                    <span style="font-size: 11px; color: var(--text-secondary);">Default Icon</span>
+                  {% endif %}
+                </div>
+                <div class="form-grid-2" style="flex: 1 1 320px;">
+                  <div class="form-group">
+                    <label class="form-label" for="brandingAppName">Application / Company Name *</label>
+                    <input type="text" id="brandingAppName" class="form-control" maxlength="80" value="{{ branding.app_name }}" placeholder="e.g. Acme IT Asset Portal">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="brandingAppSubtitle">Subtitle / Tagline</label>
+                    <input type="text" id="brandingAppSubtitle" class="form-control" maxlength="80" value="{{ branding.app_subtitle }}" placeholder="e.g. Enterprise v2.2">
+                  </div>
+                  <div class="form-group" style="grid-column: 1 / -1;">
+                    <label class="form-label" for="brandingPublicBaseUrl">Public Domain / Portal URL (used in Employee Emails, QR Labels &amp; Remote Agents)</label>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                      <input type="url" id="brandingPublicBaseUrl" class="form-control" maxlength="255" value="{{ branding.public_base_url }}" placeholder="e.g. https://assets.yourdomain.com (leave empty to auto-detect request domain)">
+                      <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap;" onclick="useCurrentOriginForPublicUrl()">Use Current Domain</button>
+                    </div>
+                  </div>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="saveBrandingName()">Save Branding &amp; Domain</button>
+                  <input type="file" id="brandingLogoInput" accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif" style="display: none;" onchange="uploadBrandingLogo(event)">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="$('brandingLogoInput').click()">Upload Logo (PNG/JPG/WebP)</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1038,6 +1745,228 @@
               </div>
             </div>
           </div>
+
+          <div class="grid-2col" style="margin-top: 18px;">
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title"><span>Warranty, EOL &amp; Offline Alert Channels</span></div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="dispatchAlertDigestNow()">Test / Send Digest</button>
+              </div>
+              <div class="card-body">
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label class="form-label" for="notifLeadDays">Warranty Lead Alert (Days)</label>
+                    <input type="number" id="notifLeadDays" class="form-control" value="30" min="1" max="365">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="notifStaleDays">Agent Stale Alert (Days Offline)</label>
+                    <input type="number" id="notifStaleDays" class="form-control" value="30" min="1" max="365">
+                  </div>
+                  <div class="form-group" style="grid-column: 1 / -1;">
+                    <label class="form-label" for="notifWebhookUrl">Slack / Teams / Discord Webhook URL</label>
+                    <input type="url" id="notifWebhookUrl" class="form-control" placeholder="https://hooks.slack.com/services/...">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="notifSmtpHost">SMTP Host</label>
+                    <input type="text" id="notifSmtpHost" class="form-control" placeholder="smtp.gmail.com">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="notifSmtpPort">SMTP Port</label>
+                    <input type="number" id="notifSmtpPort" class="form-control" value="587">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="notifSmtpUser">SMTP Username</label>
+                    <input type="text" id="notifSmtpUser" class="form-control" placeholder="alerts@company.com">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="notifSmtpPass">SMTP Password / App Token</label>
+                    <input type="password" id="notifSmtpPass" class="form-control" placeholder="Leave blank to keep existing">
+                  </div>
+                  <div class="form-group" style="grid-column: 1 / -1;">
+                    <label class="form-label" for="notifSmtpTo">Alert Recipient Email(s)</label>
+                    <input type="text" id="notifSmtpTo" class="form-control" placeholder="it-admin@company.com, ops@company.com">
+                  </div>
+                </div>
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 10px;">
+                  <label style="font-size: 12.5px; display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                    <input type="checkbox" id="notifDailyDigest"> Enable Automated Daily Digest
+                  </label>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="saveNotificationSettings()">Save Alert Settings</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" data-min-role="super_admin">
+              <div class="card-header">
+                <div class="card-title"><span>Database &amp; Bills Backup / Recovery (Super Admin)</span></div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="createManualBackupNow()">+ Backup Now</button>
+              </div>
+              <div class="card-body">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap;">
+                  <label style="font-size: 12.5px; display: flex; align-items: center; gap: 6px;">
+                    <input type="checkbox" id="backupSchedEnabled" checked> Daily Auto-Backup
+                  </label>
+                  <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px;">Keep Last:</label>
+                    <input type="number" id="backupKeepLast" class="form-control" value="14" min="1" max="90" style="width: 72px; height: 28px; font-size: 12px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="saveBackupSettings()">Save</button>
+                  </div>
+                </div>
+                <div id="backupListContainer" style="max-height: 235px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; font-size: 12px;">
+                  Loading backups...
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- VIEW 7: USER ACCOUNTS & ROLE ACCESS (SUPER ADMIN ONLY)           -->
+        <!-- ================================================================ -->
+        <section id="view-users" class="app-view">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">User Accounts &amp; Role Access</h1>
+              <p class="page-subtitle">Manage Super Admin, Admin, and Standard User logins. Only Super Admins can delete records or manage users.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-sm" onclick="loadUsers()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                <span>Refresh</span>
+              </button>
+              <button class="btn btn-primary btn-sm" onclick="openUserFormModal()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                <span>Create User</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Role Summary Strip -->
+          <div class="financial-kpi-strip" style="margin-bottom: 18px;">
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Total Accounts</span>
+              <span class="fin-strip-val" id="userStatTotal">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Super Admins (Full + Delete)</span>
+              <span class="fin-strip-val" style="color: #92400E;" id="userStatSuperAdmin">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Admins (Modify &amp; Assign)</span>
+              <span class="fin-strip-val" style="color: #1E40AF;" id="userStatAdmin">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Users (Own Assigned Only)</span>
+              <span class="fin-strip-val" style="color: #334155;" id="userStatUser">0</span>
+            </div>
+          </div>
+
+          <div class="filter-toolbar">
+            <div class="filter-group-left">
+              <div class="search-input-wrap">
+                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                <input type="text" id="userSearchInput" class="form-control" placeholder="Search by username, name, email, or employee..." oninput="handleUserSearchInput()">
+              </div>
+              <div class="filter-pills">
+                <button type="button" class="pill-btn active" data-user-role="all" onclick="setUserRoleFilter('all')">All Roles</button>
+                <button type="button" class="pill-btn" data-user-role="super_admin" onclick="setUserRoleFilter('super_admin')">Super Admin</button>
+                <button type="button" class="pill-btn" data-user-role="admin" onclick="setUserRoleFilter('admin')">Admin</button>
+                <button type="button" class="pill-btn" data-user-role="user" onclick="setUserRoleFilter('user')">User</button>
+              </div>
+            </div>
+            <span id="usersCountLabel" style="font-size: 12px; color: var(--text-secondary);">Showing 0 users</span>
+          </div>
+
+          <div class="table-container">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th>User Account</th>
+                  <th>Role &amp; Access</th>
+                  <th>Linked Employee Profile</th>
+                  <th>Visible Assets</th>
+                  <th style="text-align: center;">Status</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="usersTableBody">
+                <tr>
+                  <td colspan="6" style="text-align: center; padding: 36px; color: var(--text-secondary);">Loading user accounts...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- VIEW 11: SUPER ADMIN HANDOVER REQUESTS                           -->
+        <!-- ================================================================ -->
+        <section id="view-handovers" class="app-view">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">Employee Handover Requests</h1>
+              <p class="page-subtitle">Review hardware handover/return requests raised by employees. Accepting updates device status automatically; declining keeps the asset assigned.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-sm" onclick="loadHandoverRequests()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                <span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="financial-kpi-strip" style="margin-bottom: 18px;">
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Total Requests</span>
+              <span class="fin-strip-val" id="hrStatTotal">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Pending Approval</span>
+              <span class="fin-strip-val" style="color: #D97706;" id="hrStatPending">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Accepted</span>
+              <span class="fin-strip-val" style="color: #059669;" id="hrStatAccepted">0</span>
+            </div>
+            <div class="fin-strip-item">
+              <span class="fin-strip-label">Declined</span>
+              <span class="fin-strip-val" style="color: #DC2626;" id="hrStatDeclined">0</span>
+            </div>
+          </div>
+
+          <div class="filter-toolbar">
+            <div class="filter-group-left">
+              <div class="filter-pills">
+                <button type="button" class="pill-btn active" data-hr-status="All" onclick="setHandoverReqFilter('All')">All</button>
+                <button type="button" class="pill-btn" data-hr-status="Pending" onclick="setHandoverReqFilter('Pending')">Pending</button>
+                <button type="button" class="pill-btn" data-hr-status="Accepted" onclick="setHandoverReqFilter('Accepted')">Accepted</button>
+                <button type="button" class="pill-btn" data-hr-status="Declined" onclick="setHandoverReqFilter('Declined')">Declined</button>
+                <button type="button" class="pill-btn" data-hr-status="Cancelled" onclick="setHandoverReqFilter('Cancelled')">Cancelled</button>
+              </div>
+            </div>
+            <span id="hrCountLabel" style="font-size: 12px; color: var(--text-secondary);">Showing 0 requests</span>
+          </div>
+
+          <div class="table-container">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th>Request #</th>
+                  <th>Employee</th>
+                  <th>Device &amp; Current State</th>
+                  <th>Requested Target Status &amp; Reason</th>
+                  <th>Approval Status</th>
+                  <th>Review Decision</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="handoverRequestsTableBody">
+                <tr>
+                  <td colspan="7" style="text-align: center; padding: 36px; color: var(--text-secondary);">Loading handover requests...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
       </main>
@@ -1065,7 +1994,7 @@
             <span>Target Server: <strong id="currentServerLabel">{{ lan_url }}</strong></span>
           </div>
           <div style="display: flex; gap: 6px;">
-            <button type="button" class="btn btn-sm btn-primary" id="btnModalLan" onclick="setServerTarget('lan')">LAN IP (<span id="modalLanIpLabel">{{ lan_ip }}</span>)</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btnModalLan" onclick="setServerTarget('lan')">{{ 'Domain' if is_domain_host else 'LAN IP' }} (<span id="modalLanIpLabel">{{ lan_ip }}</span>)</button>
             <button type="button" class="btn btn-sm btn-secondary" id="btnModalLocal" onclick="setServerTarget('localhost')">Localhost (127.0.0.1)</button>
           </div>
         </div>
@@ -1109,15 +2038,894 @@
     </div>
   </div>
 
-  <!-- Vendor local html5-qrcode with CDN fallback -->
+  <!-- Device Lifecycle & Complete History Modal -->
+  <div class="modal-backdrop" id="deviceHistoryModal" onclick="if(event.target===this) closeDeviceHistoryModal()">
+    <div class="modal-dialog" style="max-width: 780px; max-height: 90vh; display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; border-bottom: 1px solid var(--border-color); padding-bottom: 12px;">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <h3 style="font-size: 17px; font-weight: 700; color: var(--text-main);" id="historyDeviceTitle">Device Lifecycle &amp; Audit Trail</h3>
+            <span id="historyDeviceStatusBadge" class="badge-status available"><span class="dot"></span> Available</span>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;" id="historyDeviceSubtitle">Serial: —</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeDeviceHistoryModal()" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <!-- Deprecation Banner (visible if device is deprecated) -->
+      <div id="historyDeprecationBanner" class="deprecation-alert-banner" style="display: none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px; flex-shrink: 0;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+        <div>
+          <strong id="historyDeprecationHeader" style="display: block; font-size: 13px;">This device is Deprecated / Retired</strong>
+          <span id="historyDeprecationDetails" style="font-size: 12px; opacity: 0.9;">Reason: —</span>
+        </div>
+      </div>
+
+      <!-- Purchase, Warranty & Depreciation Summary -->
+      <div id="historyFinancialSummary" class="history-financial-summary" style="display: none;"></div>
+
+      <!-- Chronological Sort Header -->
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; padding: 0 2px;">
+        <span style="font-size: 11.5px; font-weight: 600; color: var(--text-secondary);" id="historyEventCountLabel">Activity Timeline</span>
+        <div class="filter-pills" style="transform: scale(0.92); transform-origin: right center;">
+          <button type="button" class="pill-btn active" id="btnTimelineNewest" onclick="setTimelineSortOrder('desc')">Newest First</button>
+          <button type="button" class="pill-btn" id="btnTimelineOldest" onclick="setTimelineSortOrder('asc')">Oldest &rarr; Newest</button>
+        </div>
+      </div>
+
+      <!-- Timeline Container -->
+      <div style="overflow-y: auto; flex: 1; padding: 10px 4px 10px 0;">
+        <div id="historyTimeline" class="history-timeline-list">
+          <div style="text-align: center; color: var(--text-secondary); padding: 30px;">Loading history...</div>
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-color); padding-top: 14px; margin-top: 10px; flex-wrap: wrap; gap: 10px;">
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <button type="button" class="btn btn-outline btn-sm" id="btnHistoryDeprecateDirect" data-min-role="admin" onclick="triggerDeprecateFromHistory()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+            <span>Deprecate Device</span>
+          </button>
+          <button type="button" class="btn btn-danger btn-sm" id="btnDeleteDeviceHistory" data-min-role="super_admin" onclick="confirmDeleteCurrentDeviceHistory()" style="background: rgba(220,38,38,0.1); color: #dc2626; border: 1px solid rgba(220,38,38,0.25);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            <span>Delete Device History</span>
+          </button>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeDeviceHistoryModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dedicated Deprecate Device Modal -->
+  <div class="modal-backdrop" id="deprecateModal" onclick="if(event.target===this) closeDeprecateModal()">
+    <div class="modal-dialog" style="max-width: 520px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <div style="width: 30px; height: 30px; border-radius: 6px; background: #fee2e2; color: #dc2626; display: flex; align-items: center; justify-content: center;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+          </div>
+          <h3 style="font-size: 16px; font-weight: 700; color: var(--text-main);">Deprecate / Retire Device</h3>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeDeprecateModal()" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 16px; line-height: 1.5;">
+        Marking a device as <strong>Deprecated</strong> preserves all its hardware specifications, serial numbers, and employee assignment logs in the system permanently while updating its operational status.
+      </p>
+
+      <input type="hidden" id="deprecateAssetId">
+
+      <div style="background: var(--bg-surface-hover); padding: 10px 14px; border-radius: var(--radius-md); margin-bottom: 16px; border: 1px solid var(--border-color);">
+        <div style="font-size: 11px; text-transform: uppercase; font-weight: 600; color: var(--text-muted); letter-spacing: 0.04em;">Selected Asset</div>
+        <div style="font-weight: 600; color: var(--text-main); font-size: 13.5px;" id="deprecateAssetLabel">Loading...</div>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 14px;">
+        <label class="form-label" for="deprecateReasonSelect">Deprecation Reason <span class="req">*</span></label>
+        <select id="deprecateReasonSelect" class="form-control" onchange="handleDeprecateReasonChange(this.value)">
+          <option value="Obsolete / End of Life">Obsolete / End of Life</option>
+          <option value="Hardware Failure / Unrepairable">Hardware Failure / Unrepairable</option>
+          <option value="Damaged beyond economical repair">Damaged beyond economical repair</option>
+          <option value="Replaced by hardware refresh">Replaced by hardware refresh</option>
+          <option value="Lost / Stolen">Lost / Stolen</option>
+          <option value="Donated / Recycled">Donated / Recycled</option>
+          <option value="Other">Other Reason (Specify below)</option>
+        </select>
+      </div>
+
+      <div class="form-group" id="groupDeprecateCustomReason" style="display: none; margin-bottom: 14px;">
+        <label class="form-label" for="deprecateCustomReason">Custom Reason</label>
+        <input type="text" id="deprecateCustomReason" class="form-control" placeholder="Enter custom deprecation reason...">
+      </div>
+
+      <div class="form-group" style="margin-bottom: 14px;">
+        <label class="form-label" for="deprecateDateInput">Deprecation Date</label>
+        <input type="text" id="deprecateDateInput" class="form-control" placeholder="YYYY-MM-DD">
+      </div>
+
+      <div class="form-group" style="margin-bottom: 20px;">
+        <label class="form-label" for="deprecateNotesInput">Notes / Disposal Remarks</label>
+        <textarea id="deprecateNotesInput" class="form-control" rows="2" placeholder="Asset disposal certificate, e-waste recycler, salvage notes..."></textarea>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 8px;">
+        <button type="button" class="btn btn-secondary" onclick="closeDeprecateModal()">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmDeprecate" onclick="submitDeprecateAsset()">
+          <span>Confirm &amp; Deprecate</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Purchase Bill & Scanned Invoice Details ("View More") Modal -->
+  <div class="modal-backdrop" id="billPreviewModal" onclick="if(event.target===this) closeBillPreviewModal()">
+    <div class="modal-dialog" style="max-width: 980px; max-height: 92vh; display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px; gap: 10px; flex-wrap: wrap;">
+        <div>
+          <h3 style="font-size: 16px; font-weight: 700; color: var(--text-main);" id="billPreviewTitle">Purchase Bill &amp; Invoice Details</h3>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;" id="billPreviewSubtitle">—</div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <button type="button" id="btnRescanBillModal" class="btn btn-secondary btn-sm" style="display: none;" onclick="rescanCurrentBillModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+            <span>Rescan Bill with AI</span>
+          </button>
+          <a id="billPreviewDownloadLink" href="#" target="_blank" download class="btn btn-secondary btn-sm" style="text-decoration: none;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            <span>Download</span>
+          </a>
+          <button class="btn btn-secondary btn-sm" onclick="closeBillPreviewModal()" aria-label="Close modal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      </div>
+      <div class="bill-modal-layout">
+        <div id="billPreviewDetailsPanel" class="bill-details-panel"></div>
+        <div id="billPreviewBody" class="bill-document-panel"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Employee Details ("View More") Modal -->
+  <div class="modal-backdrop" id="employeeDetailModal" onclick="if(event.target===this) closeEmployeeDetailModal()">
+    <div class="modal-dialog" style="max-width: 760px; max-height: 90vh; display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 12px;">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <h3 style="font-size: 17px; font-weight: 700; color: var(--text-main);" id="empDetailName">Employee Details</h3>
+            <span id="empDetailStatusBadge" class="badge-status available"><span class="dot"></span> Active</span>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-top: 3px;" id="empDetailSubtitle">—</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeEmployeeDetailModal()" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <div id="empDetailInfoGrid" class="emp-detail-grid"></div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; margin: 14px 0 8px 0;">
+        <h4 style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">Assigned Devices &amp; Assign Dates</h4>
+        <button type="button" class="btn btn-primary btn-sm" id="btnEmpDetailAssignAsset" style="display: none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          <span>Assign Asset</span>
+        </button>
+      </div>
+
+      <div id="empDetailAssetsContainer" style="overflow-y: auto; flex: 1; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface);"></div>
+
+      <div style="display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color); flex-wrap: wrap;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;" data-min-role="admin">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="openEmployeeOffboardModalFromDetail()">Offboarding &amp; IT Clearance</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadCurrentEmployeeClearancePdf()">Clearance PDF</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-min-role="super_admin" onclick="openEmpResetPwdFromDetail()">Reset Password</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeEmployeeDetailModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Super Admin Employee Password Reset Modal -->
+  <div class="modal-backdrop" id="empResetPasswordModal" onclick="if(event.target===this) closeEmpResetPwdModal()">
+    <div class="modal-dialog" style="max-width: 470px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+        <div>
+          <h3 style="font-size: 16px; font-weight: 700; color: var(--text-main);">Reset Employee Password</h3>
+          <div style="font-size: 12px; color: var(--text-secondary);" id="empResetPwdSubtitle">—</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeEmpResetPwdModal()" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <input type="hidden" id="empResetPwdId">
+
+      <form onsubmit="submitEmpResetPasswordDirect(event)" autocomplete="off">
+        <div class="form-group" style="margin-bottom: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+            <label class="form-label" for="empResetNewPwd" style="margin-bottom: 0;">Set New Password Directly</label>
+            <button type="button" class="btn-mini-action primary" onclick="generateEmpResetPassword()">Generate Strong</button>
+          </div>
+          <input type="text" id="empResetNewPwd" class="form-control" placeholder="Min 8 chars (upper, lower, number, symbol)" minlength="8" required>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label class="form-label" for="empResetConfirmPwd">Confirm New Password</label>
+          <input type="text" id="empResetConfirmPwd" class="form-control" placeholder="Re-enter password" minlength="8" required>
+        </div>
+
+        <label style="display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-secondary); margin-bottom: 14px; cursor: pointer;">
+          <input type="checkbox" id="empResetNotifyEmail"> Email employee notice after changing password
+        </label>
+
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="submit" class="btn btn-primary" id="btnEmpSetPwdSubmit" style="flex: 1;">Set Password Now</button>
+          <button type="button" class="btn btn-secondary" id="btnEmpSendLink" onclick="sendEmpResetLinkFromModal()">Email Reset Link Instead</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Direct Assign Asset Modal -->
+  <div class="modal-backdrop" id="assignAssetModal" onclick="if(event.target===this) closeAssignAssetModal()">
+    <div class="modal-dialog" style="max-width: 520px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+        <h3 style="font-size: 16px; font-weight: 700; color: var(--text-main);" id="assignModalTitle">Assign Device to Employee</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeAssignAssetModal()" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <input type="hidden" id="assignModalMode" value="asset">
+      <input type="hidden" id="assignTargetAssetId">
+      <input type="hidden" id="assignTargetEmployeeId">
+
+      <div id="assignContextBanner" style="background: var(--bg-surface-hover); padding: 10px 14px; border-radius: var(--radius-md); margin-bottom: 14px; border: 1px solid var(--border-color); font-size: 13px;"></div>
+
+      <div class="form-group" id="assignPickEmployeeGroup" style="margin-bottom: 12px;">
+        <label class="form-label" for="assignSelectEmployee">Select Employee from Directory</label>
+        <select id="assignSelectEmployee" class="form-control" onchange="onAssignEmployeeSelectChange()">
+          <option value="">-- Choose an employee or enter manually below --</option>
+        </select>
+      </div>
+
+      <div class="form-group" id="assignManualNameGroup" style="margin-bottom: 12px;">
+        <label class="form-label" for="assignManualName">Or Enter Assignee Name / Email / Emp ID</label>
+        <input type="text" id="assignManualName" class="form-control" list="employeeOptionsList" placeholder="Type Name, Email, or Employee ID" oninput="onAssignManualNameInput(this.value)">
+      </div>
+
+      <div class="form-group" id="assignPickAssetGroup" style="display: none; margin-bottom: 12px;">
+        <label class="form-label" for="assignSelectAsset">Select Device / Asset <span class="req">*</span></label>
+        <select id="assignSelectAsset" class="form-control"></select>
+      </div>
+
+      <!-- Auto-Fetched Employee Details Card -->
+      <div id="assignFetchedEmployeeCard" class="emp-detail-grid" style="display: none; margin-bottom: 12px;"></div>
+
+      <div class="form-grid-2" style="margin-bottom: 12px;">
+        <div class="form-group">
+          <label class="form-label" for="assignDateInput">Assign Date <span class="req">*</span></label>
+          <input type="date" id="assignDateInput" class="form-control">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="assignDeptInput">Department (Optional)</label>
+          <input type="text" id="assignDeptInput" class="form-control" placeholder="Auto from employee">
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 18px;">
+        <label class="form-label" for="assignLocationInput">Location (Optional)</label>
+        <input type="text" id="assignLocationInput" class="form-control" placeholder="Auto from employee">
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 8px;">
+        <button type="button" class="btn btn-secondary" onclick="closeAssignAssetModal()">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmAssignAsset" onclick="submitDirectAssign()">
+          <span>Confirm Assign</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Edit Employee Modal -->
+  <div class="modal-backdrop" id="employeeFormModal" onclick="if(event.target===this) closeEmployeeFormModal()">
+    <div class="modal-dialog" style="max-width: 600px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+        <h3 style="font-size: 16px; font-weight: 700; color: var(--text-main);" id="empFormModalTitle">Add Employee</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeEmployeeFormModal()" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <form id="employeeForm" onsubmit="saveEmployee(event)">
+        <input type="hidden" id="empFormId">
+        <div class="form-grid-2" style="margin-bottom: 12px;">
+          <div class="form-group">
+            <label class="form-label" for="emp_name">Full Name <span class="req">*</span></label>
+            <input type="text" id="emp_name" class="form-control" required placeholder="e.g. Kundan Kumar">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="emp_code">Employee ID / Code</label>
+            <input type="text" id="emp_code" class="form-control" placeholder="e.g. EMP-001">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="emp_email">Email ID</label>
+            <input type="email" id="emp_email" class="form-control" placeholder="e.g. kundan@company.com">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="emp_phone">Phone / Mobile</label>
+            <input type="text" id="emp_phone" class="form-control" placeholder="e.g. +91-9876543210">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="emp_designation">Designation / Role</label>
+            <input type="text" id="emp_designation" class="form-control" placeholder="e.g. Software Engineer">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="emp_department">Department</label>
+            <input type="text" id="emp_department" class="form-control" placeholder="e.g. Engineering, IT">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="emp_location">Location / Office</label>
+            <input type="text" id="emp_location" class="form-control" placeholder="e.g. HQ Office, Floor 2">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="emp_joining_date">Joining Date</label>
+            <input type="date" id="emp_joining_date" class="form-control">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="emp_status">Status</label>
+            <select id="emp_status" class="form-control">
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="emp_notes">Notes</label>
+            <input type="text" id="emp_notes" class="form-control" placeholder="Optional remarks">
+          </div>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px;">
+          <button type="button" class="btn btn-secondary" onclick="closeEmployeeFormModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btnSaveEmployee">Save Employee</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit User Account Modal (Super Admin Only) -->
+  <div class="modal-backdrop" id="userFormModal" onclick="if(event.target===this) closeUserFormModal()">
+    <div class="modal-dialog" style="max-width: 560px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+        <h3 style="font-size: 16px; font-weight: 700; color: var(--text-main);" id="userFormModalTitle">Create User Account</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeUserFormModal()" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <form id="userAccountForm" onsubmit="saveUserForm(event)">
+        <input type="hidden" id="user_form_id">
+        <div class="form-grid" style="grid-template-columns: repeat(2, 1fr); gap: 12px;">
+          <div class="form-group" style="grid-column: span 2;">
+            <label class="form-label" for="user_employee_id">Link to Employee (Optional — Auto-fills &amp; Scopes Assets)</label>
+            <select id="user_employee_id" class="form-control" onchange="onUserEmployeeLinkChange(this.value)">
+              <option value="">-- No Employee Link (Match by Email/Name) --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="user_username">Username *</label>
+            <input type="text" id="user_username" class="form-control" placeholder="e.g. kundan.kumar" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="user_role">Access Role *</label>
+            <select id="user_role" class="form-control" onchange="onUserRoleSelectChange(this.value)">
+              <option value="user">User (View Own Assigned Assets Only)</option>
+              <option value="admin">Admin (Add, Edit &amp; Assign — No Delete)</option>
+              <option value="super_admin">Super Admin (Full Access + Delete + Users)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="user_full_name">Full Name</label>
+            <input type="text" id="user_full_name" class="form-control" placeholder="Full Display Name">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="user_email">Email Address</label>
+            <input type="email" id="user_email" class="form-control" placeholder="name@company.com">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="user_password" id="userPasswordLabel">Password *</label>
+            <input type="password" id="user_password" class="form-control" placeholder="Min 8 chars (letters + numbers)">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="user_is_active">Account Status</label>
+            <select id="user_is_active" class="form-control">
+              <option value="1">Active (Can Sign In)</option>
+              <option value="0">Disabled (Blocked)</option>
+            </select>
+          </div>
+        </div>
+        <div id="userRoleHintBanner" style="margin-top: 10px; padding: 9px 12px; border-radius: 6px; font-size: 12px; background: #F8FAFC; border: 1px solid #E2E8F0; color: #334155;">
+          <strong>User Access:</strong> Can sign in and view only assets assigned to their linked employee profile, name, or email. Cannot edit, assign, or delete anything.
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px;">
+          <button type="button" class="btn btn-secondary" onclick="closeUserFormModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btnSaveUser">Create User</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Bulk Asset Excel Import Modal (Super Admin Only) -->
+  <div class="modal-backdrop" id="assetImportModal" onclick="if(event.target===this) closeAssetImportModal()">
+    <div class="modal-dialog" style="max-width: 620px;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+        <div>
+          <h3 style="font-size: 16px; font-weight: 700; color: var(--text-main);">Import Assets from Excel (.xlsx / .csv)</h3>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;">Super Admin Tool &bull; Upload assets category-wise or let AI auto-categorize mixed sheets.</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeAssetImportModal()" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <form id="assetImportForm" onsubmit="submitAssetExcelImport(event)" style="display: flex; flex-direction: column; gap: 14px;">
+        <div>
+          <div class="form-label" style="margin-bottom: 6px;">1. Select Upload Mode</div>
+          <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;">
+            <button type="button" class="scan-mode-btn active" id="btnImportModeAuto" onclick="setAssetImportMode('auto')" style="padding: 10px;">
+              <span style="font-size: 12.5px;">All Assets (Auto-Categorize)</span>
+              <span style="font-size: 10.5px; font-weight: 400; opacity: 0.85;">Reads Category column, sheet tabs &amp; model AI</span>
+            </button>
+            <button type="button" class="scan-mode-btn" id="btnImportModeCategory" onclick="setAssetImportMode('category')" style="padding: 10px;">
+              <span style="font-size: 12.5px;">Category-Wise Upload</span>
+              <span style="font-size: 10.5px; font-weight: 400; opacity: 0.85;">Assign every uploaded row to one chosen category</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="assetImportCategoryGroup" style="display: none;">
+          <label class="form-label" for="assetImportCategory">Target Device Category *</label>
+          <select id="assetImportCategory" class="form-control">
+            <option value="Laptop">Laptop / Notebook</option>
+            <option value="Desktop">Desktop / Workstation</option>
+            <option value="Monitor">Monitor / Display</option>
+            <option value="Network">Network / Switch / Router</option>
+            <option value="Printer">Printer / Scanner</option>
+            <option value="Server">Server / Rack</option>
+            <option value="Phone">Phone</option>
+            <option value="Tablet">Tablet</option>
+            <option value="Headphone">Headphone</option>
+            <option value="Keyboard">Keyboard</option>
+            <option value="Mouse">Mouse</option>
+            <option value="Audio / Conference">Audio / Conference</option>
+            <option value="Other">Other Peripheral</option>
+          </select>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end;">
+          <div>
+            <label class="form-label" for="assetImportDuplicateMode">If Matching Asset Already Exists</label>
+            <select id="assetImportDuplicateMode" class="form-control">
+              <option value="skip" selected>Do Not Modify — Show Existing &amp; Keep Untouched (Recommended)</option>
+              <option value="update">Update Existing Assets with Excel Fields</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label" for="assetImportSortOrder">Import ID Arrangement</label>
+            <select id="assetImportSortOrder" class="form-control">
+              <option value="asc" selected>Auto Ascending (#1 &rarr; #N / Oldest First)</option>
+              <option value="desc">Descending (#N &rarr; #1 / Newest First)</option>
+              <option value="file">Keep Exact Spreadsheet Order</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" style="height: 36px;" onclick="downloadAssetImportTemplate()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            <span>Download Sample .xlsx</span>
+          </button>
+        </div>
+
+        <div>
+          <label class="form-label" for="assetExcelFileInput">2. Choose Spreadsheet (.xlsx, SpreadsheetML .xls, .csv)</label>
+          <div class="dropzone-box" style="padding: 18px;" onclick="$('assetExcelFileInput').click()">
+            <input type="file" id="assetExcelFileInput" accept=".xlsx,.xls,.csv,.tsv" style="display: none;" onchange="onAssetImportFileSelected(event)">
+            <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width: 28px; height: 28px;">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="16" y1="13" x2="8" y2="13"></line>
+              <line x1="16" y1="17" x2="8" y2="17"></line>
+            </svg>
+            <div style="font-size: 13px; font-weight: 600; color: var(--text-main);" id="assetImportFileLabel">Click to select Excel (.xlsx) or CSV file</div>
+            <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 3px;">
+              Supports multi-tab .xlsx workbooks, employee email/name auto-linking, purchase price &amp; warranty columns
+            </div>
+          </div>
+        </div>
+
+        <div id="assetImportProgressBox" style="display: none;"></div>
+        <div id="assetImportResultBanner" class="bill-status-banner" style="display: none;"></div>
+        <div id="assetImportCategoryBreakdown" style="display: none; flex-wrap: wrap; gap: 6px;"></div>
+        <div id="assetImportExistingBox" style="display: none; border: 1px solid #FDE68A; background: #FFFBEB; border-radius: var(--radius-md); padding: 10px 12px;">
+          <div style="font-size: 12px; font-weight: 700; color: #92400E; margin-bottom: 6px;" id="assetImportExistingTitle">
+            Already Existing Assets Found (Not Modified)
+          </div>
+          <div style="max-height: 175px; overflow-y: auto;">
+            <table class="enterprise-table" style="font-size: 11.5px; background: #fff;">
+              <thead>
+                <tr>
+                  <th>Row</th>
+                  <th>Serial / Tag</th>
+                  <th>Existing Record</th>
+                  <th>Status &amp; Assignee</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="assetImportExistingBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border-color); padding-top: 12px;">
+          <button type="button" class="btn btn-secondary" onclick="closeAssetImportModal()">Close</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitAssetImport">
+            <span>Upload &amp; Import Assets</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Account Security, Password Change & TOTP 2FA Modal -->
+  <div class="modal-backdrop" id="accountSecurityModal" onclick="if(event.target===this) closeAccountSecurityModal()">
+    <div class="modal-dialog" style="max-width: 560px; max-height: 90vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+        <div>
+          <h3 style="font-size: 16px; font-weight: 700; color: var(--text-main);">Account Security &amp; Two-Factor Auth (2FA)</h3>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;">Update your password, enable TOTP 2FA, or invalidate active sessions across devices.</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeAccountSecurityModal()" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <!-- Change Password Section -->
+      <form id="changePasswordForm" onsubmit="submitChangePasswordForm(event)" style="padding: 12px; background: var(--bg-app); border: 1px solid var(--border-color); border-radius: var(--radius-md); margin-bottom: 14px;">
+        <div style="font-size: 13px; font-weight: 700; margin-bottom: 10px;">Change Account Password</div>
+        <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="form-group">
+            <label class="form-label" for="sec_current_password">Current Password</label>
+            <input type="password" id="sec_current_password" class="form-control" required autocomplete="current-password">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sec_new_password">New Password (8+ chars, letters &amp; numbers)</label>
+            <input type="password" id="sec_new_password" class="form-control" required minlength="8" autocomplete="new-password">
+          </div>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; gap: 8px;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="triggerLogoutAllDevices()">Sign Out All Devices</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="btnSaveOwnPassword">Update Password</button>
+        </div>
+      </form>
+
+      <!-- TOTP Multi-Factor Authentication Section -->
+      <div style="padding: 12px; background: var(--bg-app); border: 1px solid var(--border-color); border-radius: var(--radius-md);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <div style="font-size: 13px; font-weight: 700;">Two-Factor Authentication (Authenticator App)</div>
+          <span class="badge-status retired" id="mfaStatusBadge"><span class="dot"></span> Disabled</span>
+        </div>
+        <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 10px;">
+          Protect your account with RFC 6238 TOTP codes (Google Authenticator, Authy, 1Password, Microsoft Authenticator).
+        </p>
+
+        <div id="mfaSetupActionBox">
+          <button type="button" class="btn btn-primary btn-sm" onclick="startMfaSetup()">Setup 2FA Authenticator</button>
+        </div>
+
+        <div id="mfaSetupQrBox" style="display: none; margin-top: 10px; padding: 10px; background: #fff; border: 1px solid var(--border-color); border-radius: 6px;">
+          <div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap;">
+            <img id="mfaQrImg" alt="2FA QR Code" style="width: 140px; height: 140px; border: 1px solid var(--border-color); border-radius: 6px;">
+            <div style="flex: 1; min-width: 200px;">
+              <div style="font-size: 12px; font-weight: 600; margin-bottom: 4px;">1. Scan QR Code or enter Secret Key:</div>
+              <div class="code-badge" id="mfaSecretText" style="word-break: break-all; display: inline-block; margin-bottom: 8px;">—</div>
+              <div class="form-group" style="margin-bottom: 6px;">
+                <label class="form-label" for="mfaVerifyCode">2. 6-Digit Authenticator Code</label>
+                <input type="text" id="mfaVerifyCode" class="form-control" maxlength="6" placeholder="123456">
+              </div>
+              <div class="form-group" style="margin-bottom: 8px;">
+                <label class="form-label" for="mfaVerifyPassword">3. Confirm Account Password</label>
+                <input type="password" id="mfaVerifyPassword" class="form-control" placeholder="Current password">
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="confirmEnableMfa()">Verify &amp; Enable 2FA</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="mfaDisableBox" style="display: none; margin-top: 10px;">
+          <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end;">
+            <div>
+              <label class="form-label" for="mfaDisablePassword">Current Password</label>
+              <input type="password" id="mfaDisablePassword" class="form-control" placeholder="Password">
+            </div>
+            <div>
+              <label class="form-label" for="mfaDisableCode">Current 6-Digit Code</label>
+              <input type="text" id="mfaDisableCode" class="form-control" maxlength="6" placeholder="123456">
+            </div>
+            <button type="button" class="btn btn-danger btn-sm" onclick="submitDisableMfa()">Disable 2FA</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; margin-top: 14px;">
+        <button type="button" class="btn btn-secondary" onclick="closeAccountSecurityModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete All Devices Confirmation Modal (Super Admin Only) -->
+  <div class="modal-backdrop" id="deleteAllAssetsModal" onclick="if(event.target===this) closeDeleteAllAssetsModal()">
+    <div class="modal-dialog" style="max-width: 480px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+        <h3 style="font-size: 16px; font-weight: 700; color: #DC2626;">Delete All Devices (Super Admin)</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeDeleteAllAssetsModal()" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 13px; height: 13px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div style="padding: 10px 12px; border-radius: 6px; background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;" id="deleteAllAssetsWarning">
+        Warning: This will permanently remove all devices and attached bills from the catalog.
+      </div>
+      <form onsubmit="confirmDeleteAllAssets(event)">
+        <div class="form-group" style="margin-bottom: 10px;">
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-main); cursor: pointer;">
+            <input type="checkbox" id="deleteAllClearLogsCheckbox" style="width: 15px; height: 15px; accent-color: #DC2626;">
+            <span>Also clear all device audit history logs</span>
+          </label>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="deleteAllConfirmInput">Type <strong>DELETE ALL</strong> to confirm *</label>
+          <input type="text" id="deleteAllConfirmInput" class="form-control" placeholder="Type DELETE ALL" oninput="onDeleteAllConfirmInput(this.value)" autocomplete="off">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px;">
+          <button type="button" class="btn btn-secondary" onclick="closeDeleteAllAssetsModal()">Cancel</button>
+          <button type="submit" class="btn btn-danger" id="btnConfirmDeleteAllAssets" disabled>Delete All Devices</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Enterprise Pro Modals: Printable QR Labels, Repairs, Handover, Licenses, Offboarding -->
+  <div class="modal-backdrop" id="qrLabelModal" onclick="if(event.target===this) closeQrLabelModal()">
+    <div class="modal-dialog" style="max-width: 780px; max-height: 90vh; display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;" class="no-print">
+        <h3 style="font-size: 16px; font-weight: 700;">Printable &amp; Downloadable QR Asset Labels</h3>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadQrLabelsPdf()">Download PDF Sheet</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="triggerBrowserPrintQr()">Print Label Sheet</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="closeQrLabelModal()">Close</button>
+        </div>
+      </div>
+      <div id="qrLabelPrintSheet" style="overflow-y: auto; flex: 1; padding: 6px;">
+        <div id="qrLabelsGrid" class="qr-labels-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="repairModal" onclick="if(event.target===this) closeRepairModal()">
+    <div class="modal-dialog" style="max-width: 680px; max-height: 90vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3 style="font-size: 16px; font-weight: 700;" id="repairModalTitle">Maintenance &amp; Repair Tickets</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeRepairModal()">Close</button>
+      </div>
+      <div id="repairHistoryList" style="margin-bottom: 14px;"></div>
+      <form id="repairForm" onsubmit="submitRepairForm(event)" data-min-role="admin" style="display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border-color); padding-top: 12px;">
+        <div style="font-weight: 700; font-size: 13px;">Log New Repair Ticket</div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="repairAssetSelect">Asset *</label>
+            <select id="repairAssetSelect" class="form-control" required></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="repairIssueTitle">Issue Title *</label>
+            <input type="text" id="repairIssueTitle" class="form-control" placeholder="e.g. Battery replacement / Screen flicker" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="repairVendor">Service Vendor</label>
+            <input type="text" id="repairVendor" class="form-control" placeholder="e.g. Dell Authorized Service">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="repairTicketRef">Ticket / RMA Reference</label>
+            <input type="text" id="repairTicketRef" class="form-control" placeholder="RMA-2026-001">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="repairCost">Repair Cost</label>
+            <input type="number" step="0.01" min="0" id="repairCost" class="form-control" value="0">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="repairExpectedReturn">Expected Return Date</label>
+            <input type="date" id="repairExpectedReturn" class="form-control">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="repairIssueDetails">Diagnostics / Notes</label>
+          <textarea id="repairIssueDetails" class="form-control" rows="2"></textarea>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <label style="font-size: 12.5px; display: flex; align-items: center; gap: 6px;">
+            <input type="checkbox" id="repairIsWarranty"> Covered under Warranty Claim
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm">Save Repair Ticket</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="handoverModal" onclick="if(event.target===this) closeHandoverModal()">
+    <div class="modal-dialog" style="max-width: 540px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3 style="font-size: 16px; font-weight: 700;">Asset Handover &amp; Acceptance</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeHandoverModal()">Close</button>
+      </div>
+      <div id="handoverModalSummary" style="font-size: 13px; margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: var(--bg-surface-hover); border: 1px solid var(--border-color);"></div>
+      <div class="form-group" style="margin-bottom: 10px;">
+        <label class="form-label" for="handoverSignature">Digital Signature (Full Name)</label>
+        <input type="text" id="handoverSignature" class="form-control" placeholder="Type your full name as digital signature">
+      </div>
+      <div class="form-group" style="margin-bottom: 10px;">
+        <label class="form-label" for="handoverConditionNotes">Condition / Accessories Notes</label>
+        <textarea id="handoverConditionNotes" class="form-control" rows="2" placeholder="Charger, bag, undamaged screen verified..."></textarea>
+      </div>
+      <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-bottom: 12px; cursor: pointer;">
+        <input type="checkbox" id="handoverConfirmCheck"> I acknowledge custody and verify the device &amp; accessories condition.
+      </label>
+      <div style="display: flex; justify-content: flex-end; gap: 8px;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="downloadCurrentHandoverPdf()">Download Handover PDF</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnAcceptHandover" onclick="submitHandoverAcceptance()">Digitally Accept Device</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Super Admin Handover Request Review Modal -->
+  <div class="modal-backdrop" id="handoverReviewModal" onclick="if(event.target===this) closeHandoverReviewModal()">
+    <div class="modal-dialog" style="max-width: 540px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3 style="font-size: 16px; font-weight: 700;" id="hrReviewModalTitle">Review Handover Request</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeHandoverReviewModal()">Close</button>
+      </div>
+      <form onsubmit="submitHandoverReview(event)">
+        <input type="hidden" id="hrReviewReqId">
+        <input type="hidden" id="hrReviewDecision" value="accept">
+        <div id="hrReviewSummary" style="font-size: 13px; margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: var(--bg-surface-hover); border: 1px solid var(--border-color);"></div>
+        <div class="form-group" id="hrReviewTargetStatusGroup" style="margin-bottom: 12px;">
+          <label class="form-label" for="hrReviewTargetStatus">Device Status After Acceptance *</label>
+          <select id="hrReviewTargetStatus" class="form-control">
+            <option value="Available">Available (Return to IT Stock &amp; Unassign)</option>
+            <option value="In Repair">In Repair (Send to Repair &amp; Unassign)</option>
+            <option value="Retired">Retired (Decommission &amp; Unassign)</option>
+            <option value="Deprecated">Deprecated (Mark Deprecated &amp; Unassign)</option>
+            <option value="Assigned">Assigned (Keep Assigned / Verify Custody)</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom: 14px;">
+          <label class="form-label" for="hrReviewNotes">Super Admin Decision Notes</label>
+          <textarea id="hrReviewNotes" class="form-control" rows="2" placeholder="Optional inspection or decline reason notes..."></textarea>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="closeHandoverReviewModal()">Cancel</button>
+          <button type="submit" id="hrReviewSubmitBtn" class="btn btn-primary btn-sm">Confirm Decision</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="licenseFormModal" onclick="if(event.target===this) closeLicenseFormModal()">
+    <div class="modal-dialog" style="max-width: 560px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3 style="font-size: 16px; font-weight: 700;" id="licenseModalTitle">Add Software License</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeLicenseFormModal()">Close</button>
+      </div>
+      <form id="licenseForm" onsubmit="submitLicenseForm(event)" style="display: flex; flex-direction: column; gap: 10px;">
+        <input type="hidden" id="licEditId">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="licName">Software Name *</label>
+            <input type="text" id="licName" class="form-control" required placeholder="e.g. Microsoft 365 Business">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="licVendor">Vendor</label>
+            <input type="text" id="licVendor" class="form-control" placeholder="Microsoft, Adobe, JetBrains">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="licType">License Type</label>
+            <select id="licType" class="form-control">
+              <option value="Subscription">Subscription (SaaS)</option>
+              <option value="Per-Seat">Per-Seat</option>
+              <option value="Volume">Volume / MAK</option>
+              <option value="OEM">OEM</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="licSeatsTotal">Total Seats *</label>
+            <input type="number" id="licSeatsTotal" class="form-control" min="1" value="10" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="licRenewalDate">Renewal / Expiry Date</label>
+            <input type="date" id="licRenewalDate" class="form-control">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="licCost">Cost</label>
+            <input type="number" step="0.01" id="licCost" class="form-control" placeholder="0.00">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="licKey">License Key / Tenant ID</label>
+          <input type="text" id="licKey" class="form-control" placeholder="Optional key or subscription ID">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="licNotes">Notes</label>
+          <textarea id="licNotes" class="form-control" rows="2"></textarea>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="closeLicenseFormModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">Save License</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="licenseAssignModal" onclick="if(event.target===this) closeLicenseAssignModal()">
+    <div class="modal-dialog" style="max-width: 440px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3 style="font-size: 16px; font-weight: 700;">Assign Software Seat</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeLicenseAssignModal()">Close</button>
+      </div>
+      <input type="hidden" id="assignLicId">
+      <div class="form-group" style="margin-bottom: 12px;">
+        <label class="form-label" for="assignLicEmployeeSelect">Select Employee</label>
+        <select id="assignLicEmployeeSelect" class="form-control"></select>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 8px;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeLicenseAssignModal()">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="submitLicenseSeatAssign()">Assign Seat</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="offboardModal" onclick="if(event.target===this) closeOffboardModal()">
+    <div class="modal-dialog" style="max-width: 720px; max-height: 90vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3 style="font-size: 16px; font-weight: 700;" id="offboardModalTitle">Employee Offboarding &amp; IT Clearance</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeOffboardModal()">Close</button>
+      </div>
+      <div id="offboardChecklistContainer">Loading checklist...</div>
+      <div style="margin-top: 12px;" class="form-group">
+        <label class="form-label" for="offboardExitNotes">Exit Verification Notes</label>
+        <textarea id="offboardExitNotes" class="form-control" rows="2" placeholder="Equipment condition / clearance remarks..."></textarea>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px;">
+        <div style="display: flex; gap: 14px; font-size: 12.5px;">
+          <label><input type="checkbox" id="offboardRevokeLicenses" checked> Revoke software seats</label>
+          <label><input type="checkbox" id="offboardMarkInactive" checked> Mark employee Inactive</label>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadCurrentEmployeeClearancePdf()">Download Clearance PDF</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="submitEmployeeOffboarding()">Complete Offboarding</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="installedSwModal" onclick="if(event.target===this) closeInstalledSwModal()">
+    <div class="modal-dialog" style="max-width: 560px; max-height: 85vh; display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <h3 style="font-size: 16px; font-weight: 700;" id="installedSwModalTitle">Installed Software Inventory</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeInstalledSwModal()">Close</button>
+      </div>
+      <div id="installedSwModalBody" style="overflow-y: auto; flex: 1; font-size: 12.5px;"></div>
+    </div>
+  </div>
+
+  <!-- Vendored local html5-qrcode (No third-party CDN execution) -->
   <script src="/static/html5-qrcode.min.js"></script>
-  <script>
-    if (typeof Html5Qrcode === 'undefined') {
-      const s = document.createElement('script');
-      s.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
-      document.head.appendChild(s);
-    }
-  </script>
-  <script src="/static/app.js?v=1.4"></script>
+  <script src="/static/app.js?v=4.14"></script>
+  <script src="/static/itam_pro.js?v=1.8"></script>
 </body>
 </html>

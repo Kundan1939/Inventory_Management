@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Asset #{{ asset.id }} ({{ asset.serial_number or asset.barcode }}) — {{ branding.app_name }}</title>
+  <link rel="stylesheet" href="/static/app.css?v=2.0">
+  <style>
+    body { background: var(--bg-app); color: var(--text-main); padding: 20px 14px 40px; }
+    .detail-wrap { max-width: 1020px; margin: 0 auto; }
+    .detail-topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 12px;
+      padding: 14px 18px; margin-bottom: 16px; box-shadow: var(--shadow-sm);
+    }
+    .detail-brand { display: flex; align-items: center; gap: 10px; }
+    .detail-logo-box {
+      width: 38px; height: 38px; border-radius: 8px; background: #111827; color: #fff;
+      display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;
+    }
+    .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .detail-card {
+      background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 12px;
+      padding: 16px 18px; box-shadow: var(--shadow-xs);
+    }
+    .detail-card h3 {
+      font-size: 13.5px; font-weight: 700; color: var(--text-main); margin-bottom: 10px;
+      padding-bottom: 8px; border-bottom: 1px solid var(--border-color);
+    }
+    .kv-row {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+      padding: 6px 0; border-bottom: 1px dashed var(--border-light); font-size: 13px;
+    }
+    .kv-row:last-child { border-bottom: none; }
+    .kv-label { color: var(--text-secondary); font-weight: 500; flex-shrink: 0; }
+    .kv-val { color: var(--text-main); font-weight: 600; text-align: right; word-break: break-word; }
+    .qr-preview-card { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .qr-svg-box svg { width: 112px; height: 112px; display: block; border: 1px solid var(--border-color); border-radius: 8px; background: #fff; padding: 4px; }
+  </style>
+</head>
+<body>
+  <div class="detail-wrap">
+    <div class="detail-topbar">
+      <div class="detail-brand">
+        <div class="detail-logo-box" style="{% if branding.has_logo %}background: #fff; border: 1px solid var(--border-color); padding: 2px;{% endif %}">
+          {% if branding.has_logo %}
+            <img src="{{ branding.logo_url }}" alt="{{ branding.app_name }}" style="width:100%; height:100%; object-fit:contain;">
+          {% else %}
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+          {% endif %}
+        </div>
+        <div>
+          <div style="font-size: 11px; color: var(--text-secondary); font-weight: 600; text-transform: uppercase;">{{ branding.app_name }} &bull; Scanned Device Record</div>
+          <div style="font-size: 18px; font-weight: 700;">
+            #{{ asset.id }} &mdash; {{ asset.manufacturer }} {{ asset.model }}
+            <span class="badge-status {% if asset.status == 'Available' %}available{% elif asset.status == 'Assigned' %}assigned{% elif 'Repair' in (asset.status or '') %}repair{% else %}deprecated{% endif %}" style="margin-left: 6px; vertical-align: middle;">
+              <span class="dot"></span> {{ asset.status or 'Available' }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+        <a class="btn btn-secondary btn-sm" href="/api/assets/{{ asset.id }}/label.png">Download Label (PNG)</a>
+        <a class="btn btn-secondary btn-sm" href="/api/assets/{{ asset.id }}/label.pdf">Download Label (PDF)</a>
+        <a class="btn btn-secondary btn-sm" href="/api/assets/{{ asset.id }}/handover.pdf">Handover PDF</a>
+        <a class="btn btn-primary btn-sm" href="/#inventory">Open Full Portal</a>
+      </div>
+    </div>
+
+    <div class="detail-grid">
+      <div class="detail-card">
+        <h3>Identity &amp; Scannable QR Label</h3>
+        <div class="qr-preview-card" style="margin-bottom: 12px;">
+          <div class="qr-svg-box">{{ qr_svg|safe }}</div>
+          <div style="flex: 1; min-width: 170px;">
+            <div style="font-size: 12px; color: var(--text-secondary);">Serial / Service Tag</div>
+            <div style="font-size: 15px; font-weight: 700; margin: 2px 0;"><span class="code-badge">{{ asset.serial_number or asset.barcode }}</span></div>
+            <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;">Category: <strong>{{ asset.asset_type or 'Device' }}</strong></div>
+            <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 4px; word-break: break-all;">QR Link: <code>{{ qr_payload }}</code></div>
+          </div>
+        </div>
+        <div class="kv-row"><span class="kv-label">Hostname / Label</span><span class="kv-val">{{ asset.device_name or asset.hostname or '—' }}</span></div>
+        <div class="kv-row"><span class="kv-label">Manufacturer &amp; Model</span><span class="kv-val">{{ asset.manufacturer or '' }} {{ asset.model or '—' }}</span></div>
+        <div class="kv-row"><span class="kv-label">Product / Model Code</span><span class="kv-val">{{ asset.product_code or '—' }}</span></div>
+        <div class="kv-row"><span class="kv-label">Last Agent Heartbeat</span><span class="kv-val">{{ asset.last_seen_at or 'Not synced yet' }}</span></div>
+      </div>
+
+      <div class="detail-card">
+        <h3>Hardware, OS &amp; Network Configuration</h3>
+        <div class="kv-row"><span class="kv-label">Operating System</span><span class="kv-val">{{ asset.os_name or '—' }}</span></div>
+        <div class="kv-row"><span class="kv-label">CPU Model</span><span class="kv-val">{{ asset.cpu or asset.cpu_model or '—' }}</span></div>
+        <div class="kv-row"><span class="kv-label">RAM</span><span class="kv-val">{{ asset.ram_size or asset.ram or '—' }}{% if asset.ram_vendor %} ({{ asset.ram_vendor }}){% endif %}{% if asset.ram_serial and asset.ram_serial != 'N/A' %} &bull; S/N: {{ asset.ram_serial }}{% endif %}</span></div>
+        <div class="kv-row"><span class="kv-label">Storage</span><span class="kv-val">{{ asset.storage_size or asset.storage or '—' }}{% if asset.storage_model %} &bull; {{ asset.storage_model }}{% endif %}{% if asset.storage_serial and asset.storage_serial != 'N/A' %} &bull; S/N: {{ asset.storage_serial }}{% endif %}</span></div>
+        <div class="kv-row"><span class="kv-label">Motherboard</span><span class="kv-val">{{ asset.motherboard_mfg or '' }} {{ asset.motherboard_product or asset.motherboard or '—' }}{% if asset.motherboard_serial and asset.motherboard_serial != 'N/A' %} &bull; S/N: {{ asset.motherboard_serial }}{% endif %}</span></div>
+        <div class="kv-row"><span class="kv-label">IP Address</span><span class="kv-val">{{ asset.ip_address or '—' }}</span></div>
+        <div class="kv-row"><span class="kv-label">MAC Address</span><span class="kv-val"><code>{{ asset.mac_address or '—' }}</code></span></div>
+      </div>
+
+      <div class="detail-card">
+        <h3>Assignment, Custody &amp; Financials</h3>
+        <div class="kv-row"><span class="kv-label">Assigned Employee</span><span class="kv-val">{{ asset.assigned_to or 'Unassigned' }}{% if asset.assigned_employee and asset.assigned_employee.designation %} ({{ asset.assigned_employee.designation }}){% endif %}</span></div>
+        <div class="kv-row"><span class="kv-label">Department / Location</span><span class="kv-val">{{ asset.department or '—' }} / {{ asset.location or '—' }}</span></div>
+        <div class="kv-row"><span class="kv-label">Assigned Date</span><span class="kv-val">{{ asset.assigned_date or '—' }}</span></div>
+        <div class="kv-row"><span class="kv-label">Handover Acceptance</span><span class="kv-val">{% if asset.handover_accepted_at %}Signed by {{ asset.handover_accepted_by }} ({{ asset.handover_accepted_at[:10] }}){% else %}Pending Sign-Off{% endif %}</span></div>
+        <div class="kv-row"><span class="kv-label">Purchase Price &amp; Book Value</span><span class="kv-val">{% if asset.purchase_price %}{{ asset.currency or 'INR' }} {{ '%.2f'|format(asset.purchase_price) }} (Book: {{ '%.2f'|format(asset.depreciated_value or asset.purchase_price) }}){% else %}—{% endif %}</span></div>
+        <div class="kv-row"><span class="kv-label">Vendor &amp; Invoice</span><span class="kv-val">{{ asset.vendor_name or '—' }}{% if asset.invoice_number %} &bull; {{ asset.invoice_number }}{% endif %}</span></div>
+        <div class="kv-row"><span class="kv-label">Warranty Status</span><span class="kv-val">{{ asset.warranty_expiry or '—' }} ({{ asset.warranty_status or 'Unknown' }})</span></div>
+        {% if asset.has_bill %}
+        <div class="kv-row"><span class="kv-label">Purchase Bill</span><span class="kv-val"><a href="{{ asset.bill_url }}" target="_blank" rel="noopener noreferrer" style="color: var(--primary);">View Attached Bill</a></span></div>
+        {% endif %}
+      </div>
+
+      <div class="detail-card">
+        <h3>Repairs, Installed Apps &amp; Audit History</h3>
+        <div class="kv-row"><span class="kv-label">Repair Tickets</span><span class="kv-val">{{ repairs|length }} ticket(s) &bull; Total Cost: {{ asset.currency or 'INR' }} {{ '%.2f'|format(asset.total_repair_cost or 0) }}</span></div>
+        <div class="kv-row"><span class="kv-label">Detected Software Apps</span><span class="kv-val">{{ asset.installed_software_list|length }} tracked package(s)</span></div>
+        <div class="kv-row"><span class="kv-label">Notes</span><span class="kv-val">{{ asset.notes or '—' }}</span></div>
+        <div style="margin-top: 10px; font-size: 12px; font-weight: 700; color: var(--text-secondary);">Recent Activity</div>
+        <div style="max-height: 170px; overflow-y: auto; margin-top: 6px;">
+          {% if logs %}
+            {% for l in logs[:8] %}
+              <div style="padding: 5px 0; border-bottom: 1px dashed var(--border-light); font-size: 12px;">
+                <strong>{{ l.action_type }}</strong> &mdash; {{ l.title }}
+                <div style="font-size: 10.5px; color: var(--text-secondary);">{{ l.changed_by or 'System' }} &bull; {{ (l.timestamp or '')[:19].replace('T', ' ') }}</div>
+              </div>
+            {% endfor %}
+          {% else %}
+            <div style="font-size: 12px; color: var(--text-secondary);">No activity records yet.</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
+

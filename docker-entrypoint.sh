@@ -15,13 +15,23 @@ MAX_REQUESTS="${GUNICORN_MAX_REQUESTS:-1000}"
 MAX_REQUESTS_JITTER="${GUNICORN_MAX_REQUESTS_JITTER:-100}"
 LOG_LEVEL="${LOG_LEVEL:-info}"
 
-# Ensure data and certs directory exist
-mkdir -p /app/data /app/certs 2>/dev/null || true
+# Ensure persistent volume subdirectories exist and check permissions
+mkdir -p /app/data /app/data/bills /app/data/backups /app/data/branding /app/certs 2>/dev/null || true
+chmod 700 /app/data/backups 2>/dev/null || true
+
+if [ ! -w /app/data ]; then
+    echo "⚠️  WARNING: /app/data is not writable by uid $(id -u). Fix host/volume ownership (chown -R 1000:1000 ./data) so bills, backups, and branding persist properly." >&2
+fi
 
 # If custom command was supplied, run it (e.g. bash, python, etc.)
 if [ "$#" -gt 0 ] && [ "${1:0:1}" != '-' ]; then
     exec "$@"
 fi
+
+# Auto-upgrade persistent Docker volumes (MySQL schema, missing columns, feature settings, & /app/data dirs) before spawning workers
+echo "🔄 Synchronizing Docker volumes and upgrading database schema..."
+export ITAM_PREFLIGHT_DONE=1
+python3 -c "import app; res = app.upgrade_volume_and_db(); print(f'✅ Volume & DB schema ready (v{res[\"schema_version\"]})')"
 
 # Detect SSL/TLS certificates if mounted in container
 SSL_ARGS=()

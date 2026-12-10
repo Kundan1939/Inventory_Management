@@ -1,6 +1,8 @@
 # Environment secrets and credentials
 .env
 .env.local
+data/.secret_key
+backups/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

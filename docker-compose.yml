@@ -3,14 +3,19 @@ services:
     image: mysql:8.0
     container_name: it-asset-manager-db
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1024m
+    cpus: 1.0
     command: --default-authentication-plugin=mysql_native_password
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-asset_root_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-it_asset_manager}
       MYSQL_USER: ${MYSQL_USER:-asset_user}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-asset_secure_password}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     ports:
-      - "${MYSQL_PORT:-3306}:3306"
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -20,16 +25,59 @@ services:
       retries: 5
       start_period: 20s
 
+  init-permissions:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: it-asset-manager:latest
+    pull_policy: build
+    container_name: it-asset-manager-init
+    user: "0:0"
+    restart: "no"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        mkdir -p /app/data/bills /app/data/backups /app/data/branding /app/certs
+        chown -R 1000:1000 /app/data /app/certs
+        chmod -R u+rwX /app/data
+        chmod 755 /app/data /app/data/bills /app/data/branding
+        chmod 700 /app/data/backups
+        chmod 750 /app/certs
+        find /app/certs -type f -exec chmod 640 {} + 2>/dev/null || true
+        chmod -R a+rX /app/templates /app/static
+        chmod a+r /app/app.py /app/ai_engine.py /app/hardware_detector.py
+    volumes:
+      - ./data:/app/data
+      - ./certs:/app/certs
+      - ./templates:/app/templates
+      - ./static:/app/static
+      - ./app.py:/app/app.py
+      - ./ai_engine.py:/app/ai_engine.py
+      - ./hardware_detector.py:/app/hardware_detector.py
+
   it-asset-manager:
     build:
       context: .
       dockerfile: Dockerfile
     image: it-asset-manager:latest
+    pull_policy: build
     container_name: it-asset-manager
     restart: unless-stopped
-    user: "0:0"
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 2048m
+    cpus: 2.0
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
     network_mode: "host"
     depends_on:
+      init-permissions:
+        condition: service_completed_successfully
       mysql:
         condition: service_healthy
     env_file:
@@ -41,20 +89,34 @@ services:
       - MYSQL_HOST=127.0.0.1
       - MYSQL_PORT=3306
       - MYSQL_USER=${MYSQL_USER:-asset_user}
-      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-asset_secure_password}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       - MYSQL_DATABASE=${MYSQL_DATABASE:-it_asset_manager}
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-Kundan@@1231}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - SECRET_KEY=${SECRET_KEY:-}
       - ASSET_API_KEY=${ASSET_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - RESTRICT_PUBLIC_HTTP=${RESTRICT_PUBLIC_HTTP:-true}
       - ALLOW_LOCAL_IP=${ALLOW_LOCAL_IP:-true}
+      - SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-false}
+      - SESSION_IDLE_MINUTES=${SESSION_IDLE_MINUTES:-480}
+      - LOGIN_MAX_ATTEMPTS=${LOGIN_MAX_ATTEMPTS:-5}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      - APP_BASE_URL=${APP_BASE_URL:-}
+      - TRUSTED_HOSTS=${TRUSTED_HOSTS:-}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
       - BIND_HOST=${BIND_HOST:-0.0.0.0}
       - HOST_LAN_IP=${HOST_LAN_IP:-auto}
       - LAN_IP=${LAN_IP:-auto}
     volumes:
       - ./certs:/app/certs:ro
+      - ./app.py:/app/app.py:ro
+      - ./ai_engine.py:/app/ai_engine.py:ro
+      - ./hardware_detector.py:/app/hardware_detector.py:ro
+      - ./templates:/app/templates:ro
+      - ./static:/app/static:ro
+      - ./data:/app/data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:5000/api/health"]
       interval: 30s
