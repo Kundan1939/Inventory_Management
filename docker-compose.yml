@@ -5,6 +5,11 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "5"
     pids_limit: 256
     mem_limit: 1024m
     cpus: 1.0
@@ -67,6 +72,11 @@ services:
     user: "1000:1000"
     security_opt:
       - no-new-privileges:true
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "5"
     cap_drop:
       - ALL
     pids_limit: 256
@@ -98,7 +108,7 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - RESTRICT_PUBLIC_HTTP=${RESTRICT_PUBLIC_HTTP:-true}
       - ALLOW_LOCAL_IP=${ALLOW_LOCAL_IP:-true}
-      - SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-false}
+      - SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-true}
       - SESSION_IDLE_MINUTES=${SESSION_IDLE_MINUTES:-480}
       - LOGIN_MAX_ATTEMPTS=${LOGIN_MAX_ATTEMPTS:-5}
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}

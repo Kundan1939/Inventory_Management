@@ -228,7 +228,7 @@ app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16 MB limit for high-res 
 app.secret_key = _load_or_create_secret_key()
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-app.config['SESSION_COOKIE_SECURE'] = os.getenv('SESSION_COOKIE_SECURE', 'false').lower() in ('true', '1', 'yes')
+app.config['SESSION_COOKIE_SECURE'] = os.getenv('SESSION_COOKIE_SECURE', 'true').lower() in ('true', '1', 'yes')
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=int(os.getenv('SESSION_ABSOLUTE_HOURS', '24')))
 SESSION_IDLE_SECONDS = int(os.getenv('SESSION_IDLE_MINUTES', '480')) * 60
 
@@ -642,16 +642,27 @@ def is_public_ip(ip_str: str) -> bool:
 def _is_trusted_proxy(remote_addr: str) -> bool:
     if not remote_addr:
         return False
-    raw_extra = os.getenv('TRUSTED_PROXIES', '')
-    if raw_extra:
-        allowed = {x.strip() for x in raw_extra.split(',') if x.strip()}
-        if remote_addr in allowed:
-            return True
     try:
         ip_obj = ipaddress.ip_address(remote_addr.split('%')[0])
-        return ip_obj.is_loopback or ip_obj.is_private
     except ValueError:
         return False
+
+    # Loopback proxies are safe defaults; other proxy addresses/networks must be
+    # explicitly configured so arbitrary LAN clients cannot spoof forwarding headers.
+    if ip_obj.is_loopback:
+        return True
+    for entry in (x.strip() for x in os.getenv('TRUSTED_PROXIES', '').split(',')):
+        if not entry:
+            continue
+        try:
+            if '/' in entry:
+                if ip_obj in ipaddress.ip_network(entry, strict=False):
+                    return True
+            elif ip_obj == ipaddress.ip_address(entry):
+                return True
+        except ValueError:
+            continue
+    return False
 
 def is_secure_connection() -> bool:
     """Detects if request is served over HTTPS directly or behind a trusted reverse proxy."""
@@ -4825,7 +4836,8 @@ def list_assets():
     os_version = clean(request.args.get('os_version'), 100)
     sort_by_key = clean(request.args.get('sort_by', 'id'), 40).lower()
     sort_expr = _ASSET_SORT_COLUMNS.get(sort_by_key, 'id')
-    sort_dir = 'DESC' if str(request.args.get('sort', '')).strip().lower() == 'desc' else 'ASC'
+    requested_sort = str(request.args.get('sort', '')).strip().lower()
+    sort_dir = 'ASC' if requested_sort == 'asc' else 'DESC'
     page = ai.to_int(request.args.get('page'), 0) or 0
     per_page = ai.to_int(request.args.get('per_page'), 0) or 0
     if per_page > 500:
@@ -5325,6 +5337,23 @@ CONFIG_UPDATE_FIELDS = (
     'device_name', 'hostname',
 )
 
+def _config_alert_changes(changes):
+    """Return alert-worthy configuration changes, excluding routine IP changes."""
+    if isinstance(changes, str):
+        try:
+            changes = json.loads(changes or '[]')
+        except Exception:
+            changes = []
+    if not isinstance(changes, list):
+        return []
+    ip_labels = {'ip address', 'management ip address', 'printer network ip', 'imei / wi-fi ip'}
+    return [
+        change for change in changes
+        if isinstance(change, dict)
+        and str(change.get('field') or '').strip().lower() not in {'ip_address', 'ip'}
+        and str(change.get('label') or '').strip().lower() not in ip_labels
+    ]
+
 _GENERIC_HARDWARE_IDS = {
     '', 'n/a', 'na', 'none', 'null', 'default', 'to be filled by o.e.m.',
     'system serial number', '0', '00000000', '00:00:00:00:00:00',
@@ -5473,6 +5502,7 @@ def autodiscover():
             config_diffs = [d for d in all_diffs if d['field'] in CONFIG_UPDATE_FIELDS]
 
             if config_diffs:
+                alert_diffs = _config_alert_changes(config_diffs)
                 changed_cols = [d['field'] for d in config_diffs]
                 set_clause = ','.join(f'{c}=?' for c in changed_cols) + ',last_seen_at=?,updated_at=?'
                 db.execute(
@@ -5480,36 +5510,46 @@ def autodiscover():
                     [candidate[c] for c in changed_cols] + [now, now, asset_id]
                 )
 
-                field_summary = ', '.join(d['label'] for d in config_diffs[:3])
-                if len(config_diffs) > 3:
-                    field_summary += f" (+{len(config_diffs) - 3} more)"
-
-                alert_title = f"Configuration updated on re-enrollment: {dev_label} (#{asset_id})"
-                log_asset_event(
-                    db, asset_id, 'MODIFIED',
-                    f"ALERT: Configuration changed on re-enrollment ({field_summary})",
-                    {'changes': config_diffs, 'reenrollment_alert': True},
-                    changed_by='Remote Agent',
-                    asset_info=existing
-                )
-                cur_alert = db.execute(
-                    '''INSERT INTO config_alerts
-                       (asset_id, asset_barcode, asset_serial, device_name, alert_type, title, changes_json, source, is_dismissed, created_at)
-                       VALUES (?, ?, ?, ?, 'CONFIG_CHANGED', ?, ?, 'Remote Agent', 0, ?)''',
-                    (
-                        asset_id,
-                        existing.get('barcode') or '',
-                        existing.get('serial_number') or '',
-                        dev_label,
-                        alert_title,
-                        json.dumps(config_diffs),
-                        now,
+                if alert_diffs:
+                    field_summary = ', '.join(d['label'] for d in alert_diffs[:3])
+                    if len(alert_diffs) > 3:
+                        field_summary += f" (+{len(alert_diffs) - 3} more)"
+                    alert_title = f"Configuration updated on re-enrollment: {dev_label} (#{asset_id})"
+                    log_asset_event(
+                        db, asset_id, 'MODIFIED',
+                        f"ALERT: Configuration changed on re-enrollment ({field_summary})",
+                        {'changes': alert_diffs, 'reenrollment_alert': True},
+                        changed_by='Remote Agent',
+                        asset_info=existing
                     )
-                )
-                alert_id = cur_alert.lastrowid
-                security_logger.warning(
-                    f"CONFIG_ALERT asset_id={asset_id} device='{dev_label}' fields={[d['field'] for d in config_diffs]} ip={get_client_ip()}"
-                )
+                    cur_alert = db.execute(
+                        '''INSERT INTO config_alerts
+                           (asset_id, asset_barcode, asset_serial, device_name, alert_type, title, changes_json, source, is_dismissed, created_at)
+                           VALUES (?, ?, ?, ?, 'CONFIG_CHANGED', ?, ?, 'Remote Agent', 0, ?)''',
+                        (
+                            asset_id,
+                            existing.get('barcode') or '',
+                            existing.get('serial_number') or '',
+                            dev_label,
+                            alert_title,
+                            json.dumps(alert_diffs),
+                            now,
+                        )
+                    )
+                    alert_id = cur_alert.lastrowid
+                    security_logger.warning(
+                        f"CONFIG_ALERT asset_id={asset_id} device='{dev_label}' fields={[d['field'] for d in alert_diffs]} ip={get_client_ip()}"
+                    )
+                else:
+                    field_summary = 'IP address updated'
+                    alert_id = None
+                    log_asset_event(
+                        db, asset_id, 'MODIFIED',
+                        'IP address updated on re-enrollment',
+                        {'changes': config_diffs, 'reenrollment_alert': False},
+                        changed_by='Remote Agent',
+                        asset_info=existing
+                    )
                 return jsonify(
                     ok=True,
                     id=asset_id,
@@ -5518,7 +5558,7 @@ def autodiscover():
                     config_changed=True,
                     changes=config_diffs,
                     alert_id=alert_id,
-                    alert_title=f"Already Enrolled — Configuration Alert (#{asset_id})",
+                    alert_title=f"Already Enrolled — Configuration Alert (#{asset_id})" if alert_id else None,
                     alert_message=f"Device #{asset_id} ({dev_label}) is already enrolled. Only configuration updated ({field_summary}); identity, status, and assignment were preserved.",
                 )
 
@@ -5596,10 +5636,9 @@ def list_config_alerts():
         alerts = []
         for r in rows:
             item = dict(r)
-            try:
-                item['changes'] = json.loads(item.get('changes_json') or '[]')
-            except Exception:
-                item['changes'] = []
+            item['changes'] = _config_alert_changes(item.get('changes_json'))
+            if not item['changes']:
+                continue
             item.pop('changes_json', None)
             alerts.append(item)
         return jsonify(alerts=alerts, total=len(alerts))
@@ -6229,6 +6268,12 @@ def _build_employee_payload(data: dict) -> dict:
         'notes': clean(data.get('notes', ''), 2000),
     }
 
+def _employee_phone_error(phone: str) -> str | None:
+    value = str(phone or '').strip()
+    if not re.fullmatch(r'[0-9]{10}', value):
+        return 'Phone number must contain exactly 10 digits.'
+    return None
+
 def _enrich_employees_with_assets(db, emp_rows: list) -> list:
     asset_rows = db.execute(
         '''SELECT id, serial_number, barcode, manufacturer, model, asset_type, status,
@@ -6305,6 +6350,9 @@ def create_employee():
     emp = _build_employee_payload(data)
     if not emp['name']:
         return jsonify(error='Employee name is required'), 400
+    phone_error = _employee_phone_error(emp['phone'])
+    if phone_error:
+        return jsonify(error=phone_error), 400
 
     now = datetime.now(UTC).isoformat()
     with connect() as db:
@@ -6337,6 +6385,9 @@ def update_employee(emp_id):
     emp = _build_employee_payload(data)
     if not emp['name']:
         return jsonify(error='Employee name is required'), 400
+    phone_error = _employee_phone_error(emp['phone'])
+    if phone_error:
+        return jsonify(error=phone_error), 400
 
     now = datetime.now(UTC).isoformat()
     with connect() as db:
@@ -6380,9 +6431,32 @@ def delete_employee(emp_id):
         old = db.execute('SELECT * FROM employees WHERE id=?', (emp_id,)).fetchone()
         if not old:
             return jsonify(error='Employee not found'), 404
+
+        # Remove the linked employee portal account as well as the directory row.
+        # Deleting the user row invalidates existing sessions and password setup links.
+        email = (old.get('email') or '').strip()
+        linked_users = db.execute(
+            '''SELECT id FROM users
+               WHERE role='user' AND (employee_id=? OR (? != '' AND LOWER(email)=LOWER(?)))''',
+            (emp_id, email, email)
+        ).fetchall()
+        user_ids = [int(row['id']) for row in linked_users]
+
         db.execute('UPDATE assets SET assigned_employee_id=NULL WHERE assigned_employee_id=?', (emp_id,))
+        db.execute('UPDATE license_assignments SET employee_id=NULL WHERE employee_id=?', (emp_id,))
+        if user_ids:
+            placeholders = ','.join(['?'] * len(user_ids))
+            db.execute(
+                f'''UPDATE handover_requests
+                    SET employee_id=NULL, requested_by_user_id=NULL
+                    WHERE employee_id=? OR requested_by_user_id IN ({placeholders})''',
+                [emp_id, *user_ids]
+            )
+            db.execute(f'DELETE FROM users WHERE id IN ({placeholders})', user_ids)
+        else:
+            db.execute('UPDATE handover_requests SET employee_id=NULL WHERE employee_id=?', (emp_id,))
         db.execute('DELETE FROM employees WHERE id=?', (emp_id,))
-    return jsonify(ok=True, message=f"Employee '{old.get('name')}' removed from directory")
+    return jsonify(ok=True, message=f"Employee '{old.get('name')}' and linked portal login deleted")
 
 @app.post('/api/employees/<int:emp_id>/reset-password')
 @require_super_admin
@@ -6592,7 +6666,7 @@ def upload_employee_list():
         with connect() as db:
             for idx, item in enumerate(items, 1):
                 emp = _build_employee_payload(item)
-                if not emp['name']:
+                if not emp['name'] or _employee_phone_error(emp['phone']):
                     skipped += 1
                 else:
                     existing = None
@@ -8927,8 +9001,13 @@ def _compute_alerts_overview(db, ctx=None):
     is_super_admin = bool(ctx and ctx.get('role') == 'super_admin')
     config_alerts = []
     if is_admin:
-        for cr in db.execute('SELECT id, asset_id, asset_serial, device_name, title, created_at FROM config_alerts WHERE is_dismissed=0 ORDER BY id DESC LIMIT 20').fetchall():
-            config_alerts.append(dict(cr))
+        for cr in db.execute('SELECT id, asset_id, asset_serial, device_name, title, changes_json, created_at FROM config_alerts WHERE is_dismissed=0 ORDER BY id DESC LIMIT 50').fetchall():
+            if _config_alert_changes(cr.get('changes_json')):
+                item = dict(cr)
+                item.pop('changes_json', None)
+                config_alerts.append(item)
+            if len(config_alerts) >= 20:
+                break
 
     pending_handover_requests = []
     pending_handover_requests_count = 0

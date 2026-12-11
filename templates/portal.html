@@ -239,6 +239,61 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    function formatPortalDate(value) {
+      if (!value) return '—';
+      const raw = String(value).trim();
+      const dateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const date = dateOnly
+        ? new Date(Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]), 12))
+        : new Date(raw);
+      if (Number.isNaN(date.getTime())) return raw;
+      return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Kolkata' }).format(date);
+    }
+
+    function formatPortalDateTime(value) {
+      if (!value) return '—';
+      const date = new Date(String(value).trim());
+      if (Number.isNaN(date.getTime())) return String(value);
+      return new Intl.DateTimeFormat('en-GB', {
+        day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true,
+        timeZone: 'Asia/Kolkata', timeZoneName: 'short'
+      }).format(date);
+    }
+
+    function portalSpecFields(category) {
+      const c = String(category || '').trim().toLowerCase();
+      if (c === 'headphone' || c.includes('audio') || c.includes('conference')) return [
+        ['cpu', 'Connectivity / Interface'], ['ram', 'Audio & Mic Features'], ['storage', 'Battery / Range / Accessories'], ['mac_address', 'Bluetooth MAC']
+      ];
+      if (c === 'keyboard' || c === 'mouse' || c === 'other') return [
+        ['cpu', 'Connection Type'], ['ram', 'Key / Sensor / Spec Details'], ['storage', 'Compatibility & Power / Color']
+      ];
+      if (c === 'monitor') return [
+        ['cpu', 'Screen Size & Resolution'], ['ram', 'Panel Type & Refresh Rate'], ['storage', 'Ports & Connectivity']
+      ];
+      if (c === 'network') return [
+        ['cpu', 'Ports & Interfaces'], ['ram', 'PoE Budget / Memory'], ['storage', 'Switching Capacity / Speed'], ['os_name', 'Firmware / Network OS'], ['ip_address', 'Management IP Address'], ['mac_address', 'Base MAC Address']
+      ];
+      if (c === 'printer') return [
+        ['cpu', 'Printer Type & Output'], ['ram', 'Print Speed & Paper Size'], ['storage', 'Interface & Toner / Ink'], ['ip_address', 'Printer Network IP'], ['mac_address', 'MAC Address']
+      ];
+      if (c === 'phone' || c === 'tablet') return [
+        ['cpu', 'Chipset / Processor'], ['ram', 'Memory (RAM)'], ['storage', 'Internal Storage'], ['os_name', 'Mobile OS / Version'], ['ip_address', 'IMEI / Wi-Fi IP'], ['mac_address', 'Wi-Fi / Bluetooth MAC']
+      ];
+      return [
+        ['os_name', 'Operating System'], ['cpu', 'Processor (CPU)'], ['ram', 'Memory (RAM)'], ['storage', 'Storage'], ['motherboard', 'Motherboard'], ['ip_address', 'IP Address'], ['mac_address', 'MAC Address']
+      ];
+    }
+
+    function portalSpecValue(d, key) {
+      if (key === 'ram') return [d.ram_size || d.ram, d.ram_vendor].filter(Boolean).join(' • ') || '—';
+      if (key === 'storage') return [d.storage || d.storage_size, d.storage_vendor].filter(Boolean).join(' • ') || '—';
+      if (key === 'motherboard') return [d.motherboard, d.motherboard_mfg, d.motherboard_product].filter(Boolean).join(' ') || '—';
+      if (key === 'ip_address') return d.ip_address || '—';
+      if (key === 'mac_address') return d.mac_address || '—';
+      return d[key] || '—';
+    }
+
     async function portalLogout() {
       try {
         await fetch('/logout', { method: 'POST', headers: { 'X-CSRF-Token': CSRF_TOKEN } });
@@ -286,7 +341,7 @@
         document.getElementById('portalModalBody').innerHTML = logs.map(l => `
           <div style="padding:10px 0; border-bottom:1px solid #E2E8F0; font-size:13px;">
             <div style="font-weight:600; color:#0F172A;">${esc(l.title || l.action_type)}</div>
-            <div style="font-size:11.5px; color:#64748B; margin-top:2px;">${esc((l.timestamp || '').slice(0, 19).replace('T', ' '))} &bull; ${esc(l.action_type || '')}</div>
+            <div style="font-size:11.5px; color:#64748B; margin-top:2px;">${esc(formatPortalDateTime(l.timestamp))} &bull; ${esc(l.action_type || '')}</div>
           </div>
         `).join('');
       } catch (e) {
@@ -305,11 +360,11 @@
         ['Designation', e.designation || '—'],
         ['Department', e.department || '—'],
         ['Office Location', e.location || '—'],
-        ['Joining Date', e.joining_date || '—'],
+        ['Joining Date', formatPortalDate(e.joining_date)],
         ['Employment Status', e.status || 'Active'],
         ['Portal Username', u.username || '—'],
         ['Access Role', 'Employee (Read-Only)'],
-        ['Last Login', u.last_login_at ? String(u.last_login_at).slice(0, 19).replace('T', ' ') + ' UTC' : 'First Sign-In'],
+        ['Last Login', u.last_login_at ? formatPortalDateTime(u.last_login_at) : 'First Sign-In'],
       ];
       document.getElementById('portalProfileGrid').innerHTML = fields.map(([k, v]) => `
         <div>
@@ -343,15 +398,10 @@
           ['Asset ID', `#${d.id}`],
           ['Category', d.asset_type || '—'],
           ['Device Name', d.device_name || d.hostname || '—'],
-          ['Assigned Date', d.assigned_date || '—'],
-          ['Operating System', d.os_name || '—'],
-          ['Processor (CPU)', d.cpu || '—'],
-          ['Memory (RAM)', [d.ram_size || d.ram, d.ram_vendor].filter(Boolean).join(' • ') || '—'],
-          ['Storage', [d.storage || d.storage_size, d.storage_vendor].filter(Boolean).join(' • ') || '—'],
-          ['Motherboard', d.motherboard || [d.motherboard_mfg, d.motherboard_product].filter(Boolean).join(' ') || '—'],
-          ['IP / MAC', [d.ip_address, d.mac_address].filter(Boolean).join(' • ') || '—'],
-          ['Warranty', d.warranty_expiry ? `${d.warranty_expiry} (${d.warranty_status || ''})` : '—'],
-          ['Handover', d.handover_accepted_at ? `Accepted (${String(d.handover_accepted_at).slice(0, 10)})` : 'Issued'],
+          ['Assigned Date', formatPortalDate(d.assigned_date)],
+          ...portalSpecFields(d.asset_type).map(([key, label]) => [label, portalSpecValue(d, key)]),
+          ['Warranty', d.warranty_expiry ? `${formatPortalDate(d.warranty_expiry)} (${d.warranty_status || ''})` : '—'],
+          ['Handover', d.handover_accepted_at ? `Accepted (${formatPortalDate(d.handover_accepted_at)})` : 'Issued'],
         ];
         let reqNotice = '';
         if (pendingReq) {
@@ -404,8 +454,8 @@
           <td style="font-weight:600;">${esc(l.software_name)}</td>
           <td>${esc(l.vendor || '—')}</td>
           <td>${esc(l.license_type || 'Subscription')}</td>
-          <td>${esc(l.assigned_date || '—')}</td>
-          <td>${esc(l.renewal_date || '—')}</td>
+          <td>${esc(formatPortalDate(l.assigned_date))}</td>
+          <td>${esc(formatPortalDate(l.renewal_date))}</td>
           <td>${esc(l.notes || '—')}</td>
         </tr>
       `).join('');
@@ -501,7 +551,7 @@
           : (r.status === 'Pending' ? 'Awaiting Super Admin review' : '—');
         return `
           <tr>
-            <td><strong>#${Number(r.id)}</strong><div style="font-size:11px;color:#64748B;">${esc((r.created_at || '').slice(0, 10))}</div></td>
+            <td><strong>#${Number(r.id)}</strong><div style="font-size:11px;color:#64748B;">${esc(formatPortalDate(r.created_at))}</div></td>
             <td><strong>#${Number(r.asset_id)} ${esc(devLabel)}</strong><div style="font-size:11px;color:#64748B;"><code>${esc(sn)}</code></div></td>
             <td><span class="status-pill">${esc(r.requested_status)}</span></td>
             <td style="max-width:220px;">${esc(r.reason || '—')}</td>

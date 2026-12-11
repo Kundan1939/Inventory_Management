@@ -85,7 +85,7 @@ const VIEW_TITLES = {
 let currentInventoryPage = 1;
 let currentInventoryPerPage = 50;
 let currentInventorySortBy = 'id';
-let currentInventorySortDir = 'asc';
+let currentInventorySortDir = 'desc';
 let selectedAssetIds = new Set();
 
 let allEmployeesCache = [];
@@ -183,15 +183,20 @@ async function api(path, options = {}) {
   };
 
   const res = await fetch(path, { ...options, headers });
-  if (res.status === 401) {
-    toast('Session error or expired. Please sign in again.', 'error');
-    throw new Error('Unauthorized');
-  }
-
   let data = null;
   const contentType = res.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     data = await res.json();
+  }
+
+  if (res.status === 401) {
+    const serverMessage = (data && data.error) ? data.error : '';
+    const sessionExpired = !serverMessage || /unauthorized:\s*(login|required|valid asset_api_key)/i.test(serverMessage);
+    const errorMsg = sessionExpired
+      ? 'Session error or expired. Please sign in again.'
+      : serverMessage;
+    toast(errorMsg, 'error');
+    throw new Error(errorMsg);
   }
 
   if (!res.ok) {
@@ -1140,12 +1145,20 @@ function updateInspector(dev) {
   if (fullBox) {
     if (dev.id) {
       const emp = dev.assigned_employee || {};
+      const details = [
+        ['cpu', schema.cpu.label, dev.cpu || dev.cpu_model],
+        ['ram', schema.ram.label, dev.ram_size || dev.ram],
+        ['storage', schema.storage.label, dev.storage_size || dev.storage],
+        ['os_name', schema.os_name.label, dev.os_name],
+        ['motherboard', schema.motherboard.label, [dev.motherboard_mfg, dev.motherboard_product].filter(Boolean).join(' ') || dev.motherboard],
+        ['ip_address', schema.ip_address.label, dev.ip_address],
+        ['mac_address', schema.mac_address.label, dev.mac_address],
+      ].filter(([key, , value]) => schema[key].show && value);
       fullBox.style.display = 'block';
       fullBox.innerHTML = `
         <div style="font-weight:700; color:var(--primary); margin-bottom:6px;">Complete Registered Asset #${Number(dev.id)} Details</div>
         <div><strong>Hostname:</strong> ${escapeHtml(dev.device_name || dev.hostname || '—')} &bull; <strong>Status:</strong> ${escapeHtml(dev.status || 'Available')}</div>
-        <div><strong>Network:</strong> ${escapeHtml(dev.mac_address || '—')} / ${escapeHtml(dev.ip_address || '—')}</div>
-        <div><strong>Motherboard:</strong> ${escapeHtml([dev.motherboard_mfg, dev.motherboard_product].filter(Boolean).join(' ') || dev.motherboard || '—')} ${dev.motherboard_serial && dev.motherboard_serial !== 'N/A' ? `(S/N: ${escapeHtml(dev.motherboard_serial)})` : ''}</div>
+        ${details.map(([key, label, value]) => `<div><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}${key === 'motherboard' && dev.motherboard_serial && dev.motherboard_serial !== 'N/A' ? ` (S/N: ${escapeHtml(dev.motherboard_serial)})` : ''}</div>`).join('')}
         <div><strong>Assigned To:</strong> ${escapeHtml(dev.assigned_to || 'Unassigned')}${emp.designation ? ` (${escapeHtml(emp.designation)})` : ''} &bull; <strong>Dept:</strong> ${escapeHtml(dev.department || '—')}</div>
         <div><strong>Purchase &amp; Warranty:</strong> ${dev.purchase_price ? formatMoney(dev.purchase_price, dev.currency || 'INR') : '—'} &bull; Warranty: ${escapeHtml(dev.warranty_expiry || '—')}</div>
         <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
@@ -2467,13 +2480,10 @@ async function loadAssets() {
       // Build Hardware Specs cleanly according to asset category
       const catSchema = getCategoryFieldSchema(a.asset_type);
       const hasSpecs = Boolean(
-        (a.cpu && a.cpu.trim() && a.cpu !== '—') ||
-        (a.ram && a.ram.trim() && a.ram !== '—') ||
-        (a.ram_size && a.ram_size.trim()) ||
-        (a.storage && a.storage.trim() && a.storage !== '—') ||
-        (a.storage_size && a.storage_size.trim()) ||
-        (a.motherboard && a.motherboard.trim() && a.motherboard !== '—') ||
-        (a.motherboard_product && a.motherboard_product.trim())
+        (catSchema.cpu.show && a.cpu && a.cpu.trim() && a.cpu !== '—') ||
+        (catSchema.ram.show && ((a.ram && a.ram.trim() && a.ram !== '—') || (a.ram_size && a.ram_size.trim()))) ||
+        (catSchema.storage.show && ((a.storage && a.storage.trim() && a.storage !== '—') || (a.storage_size && a.storage_size.trim()))) ||
+        (catSchema.motherboard.show && ((a.motherboard && a.motherboard.trim() && a.motherboard !== '—') || (a.motherboard_product && a.motherboard_product.trim())))
       );
 
       let specsHtml = '';
@@ -2481,14 +2491,14 @@ async function loadAssets() {
         specsHtml = `<div class="hw-spec-none">No ${escapeHtml(a.asset_type || 'device')} specs recorded</div>`;
       } else {
         specsHtml = `<div class="hw-specs-container">`;
-        if (a.cpu && a.cpu.trim() && a.cpu !== '—') {
+        if (catSchema.cpu.show && a.cpu && a.cpu.trim() && a.cpu !== '—') {
           const cpuPrefix = catSchema.cpu.shortLabel && catSchema.cpu.shortLabel !== 'CPU'
             ? `<strong>${escapeHtml(catSchema.cpu.shortLabel)}:</strong> `
             : `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block; vertical-align:-1px; margin-right:3px;"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>`;
           specsHtml += `<div class="hw-spec-cpu" title="${escapeHtml(catSchema.cpu.label)}: ${escapeHtml(a.cpu)}">${cpuPrefix}${escapeHtml(a.cpu)}</div>`;
         }
         const ramVal = (a.ram_size || a.ram || '').trim();
-        if (ramVal && ramVal !== '—') {
+        if (catSchema.ram.show && ramVal && ramVal !== '—') {
           const ramLbl = catSchema.ram.shortLabel || 'RAM';
           specsHtml += `
             <div class="hw-spec-line" title="${escapeHtml(catSchema.ram.label)}: ${escapeHtml(ramVal)}">
@@ -2497,7 +2507,7 @@ async function loadAssets() {
           `;
         }
         const diskVal = (a.storage || a.storage_size || '').trim();
-        if (diskVal && diskVal !== '—') {
+        if (catSchema.storage.show && diskVal && diskVal !== '—') {
           const stLbl = catSchema.storage.shortLabel || 'Disk';
           specsHtml += `
             <div class="hw-spec-line" title="${escapeHtml(catSchema.storage.label)}: ${escapeHtml(diskVal)}">
@@ -2506,7 +2516,7 @@ async function loadAssets() {
           `;
         }
         const boardVal = ([a.motherboard_mfg, a.motherboard_product].filter(Boolean).join(' ') || a.motherboard || '').trim();
-        if (boardVal && boardVal !== '—') {
+        if (catSchema.motherboard.show && boardVal && boardVal !== '—') {
           specsHtml += `
             <div class="hw-spec-line" title="Board: ${escapeHtml(boardVal)}">
               <strong>${escapeHtml(catSchema.motherboard.shortLabel || 'Board')}:</strong> <span>${escapeHtml(boardVal)}</span>${a.motherboard_serial && a.motherboard_serial !== 'N/A' ? ` <span class="hw-serial" title="S/N: ${escapeHtml(a.motherboard_serial)}">S/N: ${escapeHtml(a.motherboard_serial)}</span>` : ''}
@@ -2556,18 +2566,18 @@ async function loadAssets() {
           <div class="device-category">${escapeHtml(a.asset_type || 'Device')}</div>
         </td>
         <td class="inv-col-os">
-          ${a.os_name ? `
+          ${catSchema.os_name.show && a.os_name ? `
             <div class="badge-os" title="${escapeHtml(a.os_name)}">
               <span class="os-icon">${osIcon}</span>
               <span class="os-text">${escapeHtml(a.os_name)}</span>
             </div>
           ` : `
-            <span style="color: var(--text-muted); font-size: 12px;">—</span>
+            ${catSchema.os_name.show ? '<span style="color: var(--text-muted); font-size: 12px;">—</span>' : ''}
           `}
         </td>
         <td class="inv-col-mac">
-          ${a.mac_address ? `<div class="mac-badge">${escapeHtml(a.mac_address)}</div>` : `<span style="color: var(--text-muted); font-size: 12px;">—</span>`}
-          ${a.ip_address ? `<div class="ip-label"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block; vertical-align:-1px; margin-right:3px;"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>${escapeHtml(a.ip_address)}</div>` : ''}
+          ${catSchema.mac_address.show && a.mac_address ? `<div class="mac-badge">${escapeHtml(a.mac_address)}</div>` : ''}
+          ${catSchema.ip_address.show && a.ip_address ? `<div class="ip-label"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block; vertical-align:-1px; margin-right:3px;"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>${escapeHtml(a.ip_address)}</div>` : ''}
           ${syncHtml}
         </td>
         <td class="inv-col-specs">
@@ -4428,6 +4438,11 @@ async function saveEmployee(e) {
     toast('Employee full name is required', 'error');
     return;
   }
+  if (!/^\d{10}$/.test(payload.phone)) {
+    toast('Phone number must contain exactly 10 digits', 'error');
+    $('emp_phone').focus();
+    return;
+  }
 
   const btn = $('btnSaveEmployee');
   if (btn) btn.disabled = true;
@@ -4556,7 +4571,7 @@ async function submitDisableMfa() {
 }
 
 async function deleteEmployee(empId, name) {
-  if (!confirm(`Remove employee "${name}" from the directory? Any currently assigned assets will retain their history.`)) {
+  if (!confirm(`Delete employee "${name}" and their linked portal login? Assigned asset records and audit history will remain.`)) {
     return;
   }
   try {

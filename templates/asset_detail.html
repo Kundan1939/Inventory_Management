@@ -88,13 +88,37 @@
 
       <div class="detail-card">
         <h3>Hardware, OS &amp; Network Configuration</h3>
-        <div class="kv-row"><span class="kv-label">Operating System</span><span class="kv-val">{{ asset.os_name or '—' }}</span></div>
-        <div class="kv-row"><span class="kv-label">CPU Model</span><span class="kv-val">{{ asset.cpu or asset.cpu_model or '—' }}</span></div>
-        <div class="kv-row"><span class="kv-label">RAM</span><span class="kv-val">{{ asset.ram_size or asset.ram or '—' }}{% if asset.ram_vendor %} ({{ asset.ram_vendor }}){% endif %}{% if asset.ram_serial and asset.ram_serial != 'N/A' %} &bull; S/N: {{ asset.ram_serial }}{% endif %}</span></div>
-        <div class="kv-row"><span class="kv-label">Storage</span><span class="kv-val">{{ asset.storage_size or asset.storage or '—' }}{% if asset.storage_model %} &bull; {{ asset.storage_model }}{% endif %}{% if asset.storage_serial and asset.storage_serial != 'N/A' %} &bull; S/N: {{ asset.storage_serial }}{% endif %}</span></div>
-        <div class="kv-row"><span class="kv-label">Motherboard</span><span class="kv-val">{{ asset.motherboard_mfg or '' }} {{ asset.motherboard_product or asset.motherboard or '—' }}{% if asset.motherboard_serial and asset.motherboard_serial != 'N/A' %} &bull; S/N: {{ asset.motherboard_serial }}{% endif %}</span></div>
-        <div class="kv-row"><span class="kv-label">IP Address</span><span class="kv-val">{{ asset.ip_address or '—' }}</span></div>
-        <div class="kv-row"><span class="kv-label">MAC Address</span><span class="kv-val"><code>{{ asset.mac_address or '—' }}</code></span></div>
+        {% set category = (asset.asset_type or '')|lower %}
+        {% set is_audio = category == 'headphone' or 'audio' in category or 'conference' in category %}
+        {% set is_peripheral = category in ['keyboard', 'mouse', 'other'] %}
+        {% set is_mobile = category in ['phone', 'tablet'] %}
+        {% set is_monitor = category == 'monitor' %}
+        {% set is_network = category == 'network' %}
+        {% set is_printer = category == 'printer' %}
+        {% if not (is_audio or is_peripheral or is_mobile or is_monitor or is_network or is_printer) %}
+          <div class="kv-row"><span class="kv-label">Operating System</span><span class="kv-val">{{ asset.os_name or '—' }}</span></div>
+        {% elif is_mobile or is_network %}
+          <div class="kv-row"><span class="kv-label">{{ 'Mobile OS / Version' if is_mobile else 'Firmware / Network OS' }}</span><span class="kv-val">{{ asset.os_name or '—' }}</span></div>
+        {% endif %}
+        {% if is_audio or is_peripheral or is_monitor or is_network or is_printer or is_mobile %}
+          {% set cpu_label = 'Connectivity / Interface' if is_audio else ('Connection Type' if is_peripheral else ('Screen Size & Resolution' if is_monitor else ('Ports & Interfaces' if is_network else ('Printer Type & Output' if is_printer else 'Chipset / Processor')))) %}
+          {% set ram_label = 'Audio & Mic Features' if is_audio else ('Key / Sensor / Spec Details' if is_peripheral else ('Panel Type & Refresh Rate' if is_monitor else ('PoE Budget / Memory' if is_network else ('Print Speed & Paper Size' if is_printer else 'Memory (RAM)')))) %}
+          {% set storage_label = 'Battery / Range / Accessories' if is_audio else ('Compatibility & Power / Color' if is_peripheral else ('Ports & Connectivity' if is_monitor else ('Switching Capacity / Speed' if is_network else ('Interface & Toner / Ink' if is_printer else 'Internal Storage')))) %}
+        {% else %}
+          {% set cpu_label = 'Processor (CPU)' %}{% set ram_label = 'Memory (RAM)' %}{% set storage_label = 'Storage' %}
+        {% endif %}
+        <div class="kv-row"><span class="kv-label">{{ cpu_label }}</span><span class="kv-val">{{ asset.cpu or asset.cpu_model or '—' }}</span></div>
+        <div class="kv-row"><span class="kv-label">{{ ram_label }}</span><span class="kv-val">{{ asset.ram_size or asset.ram or '—' }}{% if asset.ram_vendor %} ({{ asset.ram_vendor }}){% endif %}</span></div>
+        <div class="kv-row"><span class="kv-label">{{ storage_label }}</span><span class="kv-val">{{ asset.storage_size or asset.storage or '—' }}{% if asset.storage_model %} &bull; {{ asset.storage_model }}{% endif %}</span></div>
+        {% if not (is_audio or is_peripheral or is_mobile or is_monitor or is_network or is_printer) %}
+          <div class="kv-row"><span class="kv-label">Motherboard</span><span class="kv-val">{{ asset.motherboard_mfg or '' }} {{ asset.motherboard_product or asset.motherboard or '—' }}{% if asset.motherboard_serial and asset.motherboard_serial != 'N/A' %} &bull; S/N: {{ asset.motherboard_serial }}{% endif %}</span></div>
+        {% endif %}
+        {% if is_mobile or is_network or is_printer or not (is_audio or is_peripheral or is_monitor) %}
+          <div class="kv-row"><span class="kv-label">{{ 'IMEI / Wi-Fi IP' if is_mobile else ('Management IP Address' if is_network else ('Printer Network IP' if is_printer else 'IP Address')) }}</span><span class="kv-val">{{ asset.ip_address or '—' }}</span></div>
+        {% endif %}
+        {% if not (is_peripheral or is_monitor) %}
+          <div class="kv-row"><span class="kv-label">{{ 'Bluetooth MAC' if is_audio else ('Wi-Fi / Bluetooth MAC' if is_mobile else ('Base MAC Address' if is_network else 'MAC Address')) }}</span><span class="kv-val"><code>{{ asset.mac_address or '—' }}</code></span></div>
+        {% endif %}
       </div>
 
       <div class="detail-card">

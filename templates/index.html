@@ -2357,7 +2357,7 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="emp_phone">Phone / Mobile</label>
-            <input type="text" id="emp_phone" class="form-control" placeholder="e.g. +91-9876543210">
+            <input type="tel" id="emp_phone" class="form-control" placeholder="10-digit mobile number" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10" title="Enter exactly 10 digits" required>
           </div>
           <div class="form-group">
             <label class="form-label" for="emp_designation">Designation / Role</label>
@@ -2925,7 +2925,7 @@
 
   <!-- Vendored local html5-qrcode (No third-party CDN execution) -->
   <script src="/static/html5-qrcode.min.js"></script>
-  <script src="/static/app.js?v=4.14"></script>
+  <script src="/static/app.js?v=4.15"></script>
   <script src="/static/itam_pro.js?v=1.8"></script>
 </body>
 </html>
